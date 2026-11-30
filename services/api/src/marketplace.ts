@@ -223,9 +223,10 @@ export class Marketplace {
     // Document checks are voluntary; plans control only paid capabilities.
     if(capability==='select_offer'||capability==='view_contractors')return;
     if(capability==='search_full'&&!verified&&subscriptionRole(a.user)!=='executor')return;
-    // The mobile edition offers core marketplace operations free to everyone.
+    // Legacy mobile clients may browse without a subscription; business actions
+    // still require access, regardless of the public client-channel header.
     // This public channel is not trusted for identity, ownership or staff access.
-    if(process.env.JOBA_MOBILE_FREE_ACCESS==='1'&&this.releaseChannel.getStore()==='mobile-free-v1'&&['search_full','view_contractors','publish_order','send_offer','publish_profile'].includes(capability)) {
+    if(process.env.JOBA_MOBILE_FREE_ACCESS==='1'&&this.releaseChannel.getStore()==='mobile-free-v1'&&['search_full','view_contractors'].includes(capability)) {
       return;
     }
     await activatePeriods(this.store,a.user);

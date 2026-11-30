@@ -5,7 +5,7 @@ Specialists have a persistent **Мои услуги** bottom navigation destinat
 1. An active, non-exhausted specialist grant with `publish_profile` is required before the editor or portfolio is opened. The activation screen links to existing paid/rewarded subscription choices. Customer-only, expired, and future-dated grants do not qualify.
 2. Incomplete forms offer **Сохранить черновик** without requiring publication validation. The server stores allowlisted string fields in an owner/country-scoped `specialist_draft`, not public contractor content. It is removed from the editable draft view after successful publication and anonymized at account deletion.
 3. **Опубликовать** saves validated service fields and publishes using the returned current version. Only a successful publication opens the blocking confirmation that the profile is available to customers. Failed requests retain the form and display an error.
-4. Editing and publishing services/projects are also protected on the server. New offers and invitation acceptance require a published specialist profile. Existing chats, completed work, deletion, and pausing service availability remain available.
+4. Editing and publishing services/projects are also protected on the server. The legacy `mobile-free-v1` header permits browsing only and cannot bypass paid business actions. New offers and invitation acceptance require a published specialist profile. Existing chats, completed work, deletion, and pausing service availability remain available.
 
 Existing grants from supported subscriptions, rewarded access, administrative grants, and configured promotions retain their validity; no financial configuration or provider credentials are changed.
 

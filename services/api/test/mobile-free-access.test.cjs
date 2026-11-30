@@ -17,6 +17,14 @@ test('free mobile pricing preserves identity, account restrictions, web pricing 
   assert.equal(results[0].status,'fulfilled');assert.equal(results[1].status,'rejected');
   assert.equal(results[1].reason.getResponse().error.code,'ENTITLEMENT_REQUIRED');
   assert.equal((await api.store.all('grant','KZ')).filter(g=>g.owner===user.id).length,0);
+  const command=(method,path,body={})=>api.handle(method,path,body,'Bearer '+session.access_token,randomUUID(),{},'local','mobile-free-v1');
+  const needsAccess=e=>e.getResponse().error.code==='ENTITLEMENT_REQUIRED';
+  await assert.rejects(()=>command('PUT','/me/contractor-profile',{title:'Услуги специалиста',description:'Профиль не должен публиковаться через устаревший заголовок.',category_id:'1',city:'Алматы'}),needsAccess);
+  await assert.rejects(()=>command('PUT','/me/contractor-profile/draft',{fields:{title:'Начало'}}),needsAccess);
+  await assert.rejects(()=>command('POST','/me/portfolio-projects',{title:'Работа специалиста',category_id:'1'}),needsAccess);
+  const draft=await command('POST','/orders',{title:'Заказ для проверки доступа',description:'Проверяем, что публичный заголовок не позволяет обойти оплату.',category_id:'1',city:'Алматы'});
+  await assert.rejects(()=>command('POST','/orders/'+draft.id+'/publish',{expected_version:draft.version}),needsAccess);
+
   await assert.rejects(()=>call('/admin/users','mobile-free-v1'),e=>e.getStatus()===403);
   process.env.JOBA_MOBILE_FREE_ACCESS='0';
   await assert.rejects(()=>call('/orders','mobile-free-v1'),e=>e.getResponse().error.code==='ENTITLEMENT_REQUIRED');

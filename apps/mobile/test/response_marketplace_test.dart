@@ -9,7 +9,7 @@ import 'package:services_marketplace/core/api.dart';
 import 'package:services_marketplace/screens/marketplace.dart';
 
 void main(){
- testWidgets('unverified customer sees active orders and deletes own open order; executor can open services without document onboarding',(t)async{
+ testWidgets('unverified customer sees active orders and deletes own open order; specialist sees activation before services without document onboarding',(t)async{
   t.view.physicalSize=const Size(393,852);t.view.devicePixelRatio=1;addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   var deleted=false;final requests=<String>[];Uri? nearbyRequest;
   final user=<String,dynamic>{'id':'customer','country':'KZ','locale':'ru','active_role':'customer','roles':['customer'],'display_name':'Заказчик','city':'Астана','verification':'not_started','version':1};
@@ -31,7 +31,7 @@ void main(){
   await t.scrollUntilVisible(find.text('Мастер рядом'),150,scrollable:find.byType(Scrollable).first);await t.pumpAndSettle();expect(find.text('Мастер рядом'),findsOneWidget);expect(find.text('Подтвердить личность'),findsNothing);expect(t.takeException(),isNull);
   state.go('account');await t.pumpAndSettle();expect(find.text('Добровольная проверка документов'),findsOneWidget);
   state.go('order','own-order');await t.pumpAndSettle();await t.scrollUntilVisible(find.text('Удалить заказ'),250,scrollable:find.byType(Scrollable).first);await t.pumpAndSettle();await t.tap(find.text('Удалить заказ'));await t.pumpAndSettle();expect(deleted,true);expect(state.route,'orders');expect(requests.where((r)=>r=='DELETE /orders/own-order').length,1);
-  user['roles']=['customer','executor'];user['active_role']='executor';state.me=user;state.executor=true;state.go('services');await t.pumpAndSettle();expect(state.route,'services');expect(find.text('Мои услуги'),findsOneWidget);expect(requests,contains('GET /me/contractor-profile'));expect(requests.any((r)=>r.contains('/me/verification')),false);expect(t.takeException(),isNull);
+  user['roles']=['customer','executor'];user['active_role']='executor';state.me=user;state.executor=true;state.go('services');await t.pumpAndSettle();expect(state.route,'services');expect(find.text('Мои услуги'),findsNWidgets(2));expect(find.text('Активировать подписку'),findsOneWidget);expect(requests,isNot(contains('GET /me/contractor-profile')));expect(requests.any((r)=>r.contains('/me/verification')),false);expect(t.takeException(),isNull);
   await t.pumpWidget(const SizedBox());api.dispose();
  });
 }
