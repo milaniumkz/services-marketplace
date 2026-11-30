@@ -1,8 +1,10 @@
+const {paidSpecialist}=require('./paid-specialist-fixture.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),{mkdtemp,rm}=require('node:fs/promises'),{tmpdir}=require('node:os'),{join}=require('node:path');
 const {Marketplace}=require('../dist/marketplace'),{Store}=require('../dist/store'),{Providers}=require('../dist/providers'),{PrivateFiles}=require('../dist/private-files');
 test('published service gallery is visible as portfolio to existing clients, with a real detail and protected image bytes; drafts never leak',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'joba-gallery-portfolio-')),api=new Marketplace(new Store('memory://'),new Providers(),new PrivateFiles(dir));await api.initialize();try{
  const register=phone=>api.handle('POST','/auth/register',{country:'KZ',phone,password:'Gallery portfolio fixture password'}),owner=await register('+77000000923'),reader=await register('+77000000924');const call=(u,m,p,b={})=>api.handle(m,p,b,'Bearer '+u.access_token,randomUUID());const category=(await call(owner,'GET','/catalog/categories')).items[0].id;
+ await paidSpecialist(api,owner);
  const bytes=await require('sharp')({create:{width:32,height:32,channels:3,background:'blue'}}).jpeg().toBuffer();
  const photo=async()=>{const id=randomUUID();await api.files.write(id,bytes);await api.store.put({id,kind:'upload',owner:owner.user.id,country:'KZ',version:1,created_at:new Date().toISOString(),purpose:'portfolio',mime:'image/jpeg',size:bytes.length,status:'clean'});return id;};const first=await photo(),second=await photo();
  let p=await call(owner,'PUT','/me/contractor-profile',{title:'Работы исполнителя',description:'Подробное описание выполненных работ исполнителя.',category_id:category,city:'Астана',gallery_ids:[first]});p=await call(owner,'POST','/me/contractor-profile/publish',{expected_version:p.version});

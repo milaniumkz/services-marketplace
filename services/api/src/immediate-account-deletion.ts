@@ -16,7 +16,7 @@ export async function removeAccountNow(store:Store,files:PrivateFiles,user:Recor
  await store.db.query('DELETE FROM credentials WHERE user_id=$1',[user.id]);
  await store.db.query('UPDATE tokens SET revoked=true WHERE user_id=$1',[user.id]);
  await store.db.query('DELETE FROM idempotency WHERE scope LIKE $1',[user.id+':%']);
- for(const kind of ['contractor','portfolio','content_revision','contractor_edit_snapshot'])
+ for(const kind of ['contractor','portfolio','content_revision','contractor_edit_snapshot','specialist_draft'])
   for(const {data:r} of (await store.db.query<{data:RecordData}>('SELECT data FROM records WHERE country=$1 AND owner=$2 AND kind=$3',[user.country,user.id,kind])).rows)await anonymizeProfile(store,r);
  await revokeOptionalProcessing(store,user.id,user.country,now);
  await store.db.query("UPDATE records SET version=version+1,data=jsonb_build_object('id',id::text,'kind',kind,'owner',owner,'country',country,'created_at',data->'created_at','status','revoked','version',version+1) WHERE country=$1 AND owner=$2 AND kind IN ('push_token','download_ticket')",[user.country,user.id]);

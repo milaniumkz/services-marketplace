@@ -1,3 +1,4 @@
+const {paidSpecialist}=require('./paid-specialist-fixture.cjs');
 const {paidCustomer}=require('./paid-customer-fixture.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
@@ -10,6 +11,7 @@ test('mobile detail ACL, portfolio order, draft editing and privacy cancellation
  const register=p=>call(null,'POST','/auth/register',{country:'KZ',phone:p,password:'Isolated mobile queries password!'});
  try{
   const owner=await register('+77000000501'),other=await register('+77000000502');
+ await paidSpecialist(api,owner);await paidSpecialist(api,other);
   const identity=await call(owner,'GET','/me');
   const preferences=await call(owner,'PATCH','/me',{expected_version:identity.version,roles:['customer','executor'],active_role:'executor',languages:['ru','kk']});
   assert.equal(preferences.active_role,'executor');assert.deepEqual((await call(owner,'GET','/me')).languages,['ru','kk']);
@@ -50,6 +52,7 @@ test('published portfolio media allow optional verification while preserving vis
  const register=(p,country='KZ')=>call(null,'POST','/auth/register',{country,phone:p,password:'Isolated media ACL password!'});
  try{
   const owner=await register('+77000000511'),reader=await register('+77000000512'),unpaid=await register('+77000000513'),foreign=await register('+375291234568','BY');
+ await paidSpecialist(api,owner);
   await paidCustomer(api,reader);
   await api.store.put({...await api.store.get(unpaid.user.id),verification:'passed'});
   await api.store.put({...await api.store.get(foreign.user.id),verification:'passed'});

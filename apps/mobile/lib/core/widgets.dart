@@ -264,6 +264,7 @@ class ActionForm extends StatefulWidget {
   final List<InputSpec> fields;
   final String button;
   final Future<void> Function(Map<String, String>) submit;
+  final Future<void> Function(Map<String, String>)? saveDraft;
   final List<Widget> before, after, afterFields;
   final List<Widget>? credentialFailureAfter;
   final Map<String, List<Widget>> beforeField, afterField;
@@ -277,6 +278,7 @@ class ActionForm extends StatefulWidget {
   const ActionForm({
     required this.fields,
     required this.submit,
+    this.saveDraft,
     this.button = 'Сохранить',
     this.authLayout = false,
     this.loginLayout = false,
@@ -339,6 +341,7 @@ class _ActionFormState extends State<ActionForm> {
     controller.addListener(() {
       if(controller.text==previousText)return;
       previousText=controller.text;
+      if (widget.saveDraft != null && mounted) setState(() {});
       if (fieldErrors.remove(field.key) != null && mounted) {
         setState(() {if(fieldErrors.isEmpty&&error is ApiException&&(error as ApiException).code=='VALIDATION_ERROR')error=null;});
         form.currentState?.validate();
@@ -393,9 +396,11 @@ class _ActionFormState extends State<ActionForm> {
     super.dispose();
   }
 
-  Future<void> submit() async {
+  Future<void> submit({bool draft = false}) async {
     if (disabled || cooldownSeconds > 0 || !widget.submitEnabled) return;
-    final invalid = form.currentState!.validateGranularly();
+    final invalid = draft
+        ? <FormFieldState<Object?>>{}
+        : form.currentState!.validateGranularly();
     if (invalid.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && invalid.first.mounted)
@@ -411,7 +416,9 @@ class _ActionFormState extends State<ActionForm> {
     widget.onErrorChanged?.call(null);
     widget.onBusyChanged?.call(true);
     try {
-      await widget.submit(controllers.map((k, v) => MapEntry(k, v.text)));
+      await (draft
+          ? widget.saveDraft!
+          : widget.submit)(controllers.map((k, v) => MapEntry(k, v.text)));
     } catch (e) {
       if (mounted) {
         setState(() => error = e is ApiException&&e.accessRedirected?null:e);
@@ -786,6 +793,13 @@ class _ActionFormState extends State<ActionForm> {
             const SizedBox(height: 20),
           ],
           if (!widget.stickySubmit) submitButton(),
+          if (widget.saveDraft != null &&
+              widget.fields.any((f) =>
+                  (f.required && controllers[f.key]!.text.trim().isEmpty) ||
+                  f.validate?.call(controllers[f.key]!.text) != null))
+            OutlinedButton(
+                onPressed: disabled ? null : () => submit(draft: true),
+                child: const UiText('Сохранить черновик')),
           if (!widget.stickySubmit)
             SizedBox(height: widget.authLayout ? 0 : 12),
           ...(credentialError && widget.credentialFailureAfter != null

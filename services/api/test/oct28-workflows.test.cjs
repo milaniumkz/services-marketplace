@@ -1,3 +1,4 @@
+const {paidSpecialist,publishedSpecialist}=require('./paid-specialist-fixture.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
 const {Store}=require('../dist/store'),{Marketplace}=require('../dist/marketplace'),{migrateIdentityValidity}=require('../dist/identity-validity');
 const {mkdtemp,rm}=require('node:fs/promises'),{join}=require('node:path'),{tmpdir}=require('node:os');
@@ -23,6 +24,7 @@ test('only documents need review; content publishes and is visible without ident
  await publishRoleAccess(a.store);await bootstrapStaff(a.store,a.files,{country:'KZ',identifier:'independent-owner',display_name:'Проверка',password:'Independent test password!',authentication:'password',permissions:['platform_owner'],reason:'Изолированный сценарий проверки'},async()=>{});
  const staff=await a.handle('POST','/auth/staff-login',{country:'KZ',phone:'independent-owner',password:'Independent test password!'});
  const user=await a.handle('POST','/auth/register',{country:'KZ',phone:'+77000000981',password:'Independent user password!'});
+ await paidSpecialist(a,user);
  const call=(m,p,b={},u=user)=>a.handle(m,p,b,'Bearer '+u.access_token,randomUUID());
  const me=await call('GET','/me');await call('PATCH','/me',{expected_version:me.version,roles:['customer','executor'],active_role:'executor'});
  const profile=await call('PUT','/me/contractor-profile',{title:'Штукатурные работы',description:'Качественная штукатурка стен, опыт работы пять лет.',city:'Алматы',category_id:'1'});
@@ -48,6 +50,7 @@ test('customer decides offers from chat, all affected participants get notificat
  for(let i=0;i<3;i++){const worker=await register('+7700000098'+(3+i));workers.push(worker);await a.store.put({...await a.store.get(worker.user.id),roles:['executor'],active_role:'executor',verification:'passed'});await a.store.put(row('grant',worker.user.id,{valid_until:new Date(Date.now()+86400000).toISOString(),capabilities:['search_full','send_offer']}));}
  const call=(u,m,p,b={})=>a.handle(m,p,b,'Bearer '+u.access_token,randomUUID());
  const draft=await call(customer,'POST','/orders',{title:'Побелить стены дома',description:'Требуется побелить стены в комнатах дома.',category_id:'1',city:'Алматы',budget_amount:50000000});const order=await call(customer,'POST','/orders/'+draft.id+'/publish',{expected_version:draft.version}),offers=[];
+ for(const worker of workers)await publishedSpecialist(a,worker);
  for(const worker of workers)offers.push(await call(worker,'POST','/orders/'+order.id+'/offers',{text:'Готов выполнить эту работу',amount:50000000,acknowledged_revision:order.revision}));
  const chat=await call(customer,'GET','/conversations/'+offers[0].conversation_id);assert.equal(chat.can_decide,true);assert.equal(chat.offer_version,offers[0].version);assert.equal((await call(workers[0],'GET','/conversations/'+chat.id)).can_decide,false);
  const message=await call(workers[0],'POST','/conversations/'+chat.id+'/messages',{text:'Здравствуйте, уточните площадь',client_message_id:randomUUID()});assert.equal((await call(customer,'GET','/me/unread-counts')).messages,1);assert.equal((await call(workers[1],'GET','/me/unread-counts')).messages,0);

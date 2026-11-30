@@ -1,3 +1,4 @@
+const {publishedSpecialist}=require('./paid-specialist-fixture.cjs');
 const {paidCustomer}=require('./paid-customer-fixture.cjs');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -15,6 +16,7 @@ test('marketplace lifecycle, access boundaries, command retry and refresh replay
     const customer = await register('+77000000001');
     const executor = await register('+77000000002');
     const stranger = await register('+77000000003');
+ await publishedSpecialist(api,executor);
     const otherRegion = await register('+375291234567','BY');
     const unpaidDraft=await call(customer,'POST','/orders',{title:'Неоплаченный черновик',description:'Описание достаточно длинное для создания черновика заказа.',category_id:'1',city:'Алматы',budget_amount:null});
     await rejects(()=>call(customer,'POST',`/orders/${unpaidDraft.id}/publish`,{expected_version:unpaidDraft.version}),'ENTITLEMENT_REQUIRED');

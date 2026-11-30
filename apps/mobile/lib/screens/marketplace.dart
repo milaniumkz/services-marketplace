@@ -679,7 +679,12 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
     try {
       await action();
     } catch (e) {
-      if(e is ApiException&&e.code=='ENTITLEMENT_REQUIRED'&&(e.accessRedirected||openRequiredAccess()))return;
+      if(e is ApiException&&e.code=='SPECIALIST_PROFILE_REQUIRED') {
+        go('services');
+        return;
+      }
+      if (e is ApiException &&
+          e.code == 'ENTITLEMENT_REQUIRED'&&(e.accessRedirected||openRequiredAccess()))return;
       if (mounted)
         await showDialog<void>(
             context: context,
@@ -750,7 +755,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
                   ? Padding(
                       padding: EdgeInsets.only(bottom: ['create','edit-order'].contains(route)?MediaQuery.viewInsetsOf(context).bottom:0),
                       child: navigationWithAd(JobaNavigation(
-                      route: orderNavigationRoutes.contains(route) ? (['access','my-access','checkout','test-payment-success','payment-pending','manage-subscription','subscription-canceled'].contains(route)?'account':executor?'jobs':'home') : route,
+                      route: navigationRoute,
                       executor: executor,
                       messageCount:messageUnreadCount,notificationCount:notificationUnreadCount??0,
                       enabled: !actionBusy && !orderFormSubmitting && !authNavigationBlocked,
@@ -946,11 +951,61 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
   }
 
   int navigationEpoch=0;
-  String get navigationRoute=>['home','jobs','catalog','messages','notifications','account'].contains(route)?route:['chat','support-chat','support','messages-search'].contains(route)?'messages':orderNavigationRoutes.contains(route)||['review','complete','rework','cancel','cancel-pending','amendment','change-requests'].contains(route)?(executor?'jobs':'orders'):'account';
+  String get navigationRoute=>executor &&
+          [
+            'services',
+            'portfolio',
+            'portfolio-edit',
+            'portfolio-photos',
+            'portfolio-project',
+            'service-area',
+            'profile-pending',
+            'portfolio-pending'
+          ].contains(route)
+      ? 'services'
+      : ['home','jobs','catalog','messages','notifications','account'].contains(route)?route:['chat','support-chat','support','messages-search'].contains(route)?'messages':orderNavigationRoutes.contains(route)||['review','complete','rework','cancel','cancel-pending','amendment','change-requests'].contains(route)?(executor?'jobs':'orders'):'account';
   void selectShellTab(String next){if(authNavigationBlocked||actionBusy||orderFormSubmitting)return;Navigator.of(context).popUntil((r)=>r.isFirst);selectMainTab(next);}
   void publishNavigation(){if(widget.onNavigationChanged==null)return;final epoch=++navigationEpoch;final value=!starting&&_api?.authenticated==true&&!locked&&!onboardingNavigationBlocked?NavigationState(route:navigationRoute,banner:navigationBanner,bannerPlacement:bannerPlacement,executor:executor,enabled:!actionBusy&&!orderFormSubmitting&&!authNavigationBlocked,messages:messageUnreadCount,notifications:notificationUnreadCount??0,onSelect:selectShellTab):null;WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&epoch==navigationEpoch)widget.onNavigationChanged?.call(value);});}
   void finishFaceSetup(bool signup) {setState(() {route = signup ? faceSetupReturnRoute : 'security'; if (signup) history.clear();});}
-  Widget screen() {
+  Widget screen({bool specialistAccessChecked = false}) {
+    if (executor &&
+        !specialistAccessChecked &&
+        [
+          'services',
+          'portfolio',
+          'portfolio-edit',
+          'portfolio-photos',
+          'portfolio-project',
+          'service-area'
+        ].contains(route)) {
+      return ApiView(
+          key: ValueKey('specialist-access:$route:$revision'),
+          load: () => api.request('/me/entitlements'),
+          builder: (context, data, reload) {
+            final now = api.clock.now.toUtc();
+            final allowed = items(data).any((g) {
+              final until =
+                      DateTime.tryParse(g['valid_until'] as String? ?? ''),
+                  from = DateTime.tryParse(g['valid_from'] as String? ?? '');
+              return until != null &&
+                  until.isAfter(now) &&
+                  (from == null || !from.isAfter(now)) &&
+                  g['role'] != 'customer' &&
+                  g['plan'] != 'customer' &&
+                  (g['capabilities'] as List? ?? [])
+                      .contains('publish_profile') &&
+                  (g['balance'] is! num || g['balance'] > 0);
+            });
+            if (allowed) return screen(specialistAccessChecked: true);
+            return page(
+                'Мои услуги',
+                listBody([
+                  const UiHeading('Активируйте доступ специалиста',
+                      'Сначала получите подписку за просмотр рекламы или оплатите её. Затем заполните и опубликуйте профиль — заказчики увидят ваши услуги и портфолио.'),
+                  button('Активировать подписку', () => go('my-access'))
+                ]));
+          });
+    }
     if (freeMobileRelease && mobilePaidRoutes.contains(route)) {
       return page('JOBA', const Notice('Мобильное приложение бесплатно. Подписки и платное продвижение в этой версии не предлагаются.'));
     }
@@ -1853,7 +1908,17 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
                   Padding(
                     padding: const EdgeInsets.only(top: 24),
                     child: Text(
-                      '${localize(context, {'KZ': 'Казахстан', 'RU': 'Россия', 'BY': 'Беларусь', 'KG': 'Кыргызстан'}[country]!)} · ${{'ru': 'Русский', 'kk': 'Қазақша', 'ky': 'Кыргызча', 'be': 'Беларуская'}[locale]}',
+                      '${localize(context, {
+                            'KZ': 'Казахстан',
+                            'RU': 'Россия',
+                            'BY': 'Беларусь',
+                            'KG': 'Кыргызстан'
+                          }[country]!)} · ${{
+                        'ru': 'Русский',
+                        'kk': 'Қазақша',
+                        'ky': 'Кыргызча',
+                        'be': 'Беларуская'
+                      }[locale]}',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 12,
@@ -2730,7 +2795,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
                                 style: const TextStyle(
                                     fontSize: 12, color: muted)),
                             const SizedBox(height: 8),
-                            InkWell(onTap:()=>go('reviews'),child:Padding(padding:const EdgeInsets.only(bottom:8),child:Row(children:[const Icon(Icons.star_rounded,color:Color(0xFFFFC83D),size:20),const SizedBox(width:4),Expanded(child:Text((rating['count']??0)==0?'Рейтинг: пока нет отзывов':'Рейтинг: ${(rating['average'] as num?)?.toStringAsFixed(1)??'—'} / 5 · Отзывов: ${rating['count']}',style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700)))]))),
+                            InkWell(onTap:()=>go('reviews'),child:Padding(padding:const EdgeInsets.only(bottom:8),child:Row(children:[const Icon(Icons.star_rounded,color:Color(0xFFFFC83D),size:20),const SizedBox(width:4),Expanded(child:Text((rating['count']??0)==0?'Рейтинг: пока нет отзывов':'Рейтинг: ${(rating['average'] as num?)?.toStringAsFixed(1) ?? '—'} / 5 · Отзывов: ${rating['count']}',style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700)))]))),
                             if(executor && summary['contractor']!=null)Padding(padding:const EdgeInsets.only(bottom:8),child:ProfileViews(count:(summary['contractor']['profile_views'] as num?)?.toInt()??0)),
                             Material(
                                 color: const Color(0xFFEAF0FC),
@@ -3247,7 +3312,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
                 fact('Начало', DateFormat('d MMMM, HH:mm', Localizations.localeOf(context).languageCode).format(DateTime.parse(offer['proposed_start_local'])))
               else fact('Когда', windowLabel(order)),
               if(offer['duration_minutes'] != null)
-                fact('Длительность', '${offer['duration_minutes']} ${localize(context,'мин')}'),
+                fact('Длительность', '${offer['duration_minutes']} ${localize(context, 'мин')}'),
               Text(
                   '${offer['time_zone'] ?? order['time_window']?['time_zone'] ?? ''} · ${localize(context, 'Версия')} ${order['revision']} · ${offer['version']}',
                   style: const TextStyle(fontSize: 10, color: muted)),
@@ -3326,7 +3391,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
             Row(children: [
               JobaBadge(status(order), background: const Color(0xFFFFF4D4), foreground: const Color(0xFF705000)),
               const Spacer(),
-              Text('№ ${order['id'].toString().substring(0, order['id'].toString().length.clamp(0,8))}',
+              Text('№ ${order['id'].toString().substring(0, order['id'].toString().length.clamp(0, 8))}',
                   style: const TextStyle(fontSize: 10, color: muted)),
             ]),
             const SizedBox(height: 16),
@@ -3688,7 +3753,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
   Widget offersScreen() => ApiView(
       key:ValueKey('offers:$objectId:$revision'),
       load:()=>Future.wait([api.request('/orders/$objectId'),api.request('/orders/$objectId/offers')]),
-      builder:(context,data,reload)=>page('${localize(context,'Отклики')} · ${items(data[1]).length}',
+      builder:(context,data,reload)=>page('${localize(context, 'Отклики')} · ${items(data[1]).length}',
           OfferList(api:api,order:Json.from(data[0]),offers:items(data[1]),onGo:(route,id)=>go(route,id))));
   Widget contractorScreen() => page(
       'Профиль мастера',
@@ -3742,12 +3807,30 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
       'Мои услуги',
       loaded('/me/contractor-profile', (result, reload) {
         final p = result['profile'] as Json?;
+        final savedDraft = result['saved_draft'] as Json?;
         serviceCategories ??=
-            Set<String>.from(p?['category_ids'] as List? ?? []);
+            Set<String>.from(savedDraft?['category_ids'] as List? ??
+                p?['category_ids'] as List? ?? []);
         return ApiView(
             load: () => api.request('/catalog/categories'),
             builder: (c, data, refresh) => ActionForm(
+                button: 'Опубликовать',
+                initialValues: Map<String, String>.from(
+                    savedDraft?['fields'] as Map? ?? {}),
+                saveDraft: (values) async {
+                  await api.request('/me/contractor-profile/draft',
+                      method: 'PUT',
+                      body: {
+                        'fields': values,
+                        'category_ids': serviceCategories!.toList()
+                      });
+                  success('Черновик сохранён. Профиль пока не опубликован.');
+                },
                 before: [
+                  const Notice(
+                      'Подписка активна. Заполните профиль и нажмите «Опубликовать», чтобы заказчики увидели ваши услуги.'),
+                  button('Портфолио — фотографии работ', () => go('portfolio'),
+                      outline: true),
                   if (p != null) Notice(status(p)),
                   if (p?['public_status'] == 'paused')
                     const Notice('Приём новых предложений приостановлен'),
@@ -3774,7 +3857,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
                   if (p?['public_status'] == 'published' &&
                       p?['status'] != 'published')
                     const Notice(
-                        'Изменения сохраняются в черновике. Публичная версия обновится после одобрения.'),
+                        'Изменения станут доступны заказчикам после нажатия «Опубликовать».'),
                   if (p?['reason'] != null) Text('${p!['reason']}'),
                   if (p != null)
                     button('История опубликованных версий',
@@ -3875,7 +3958,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
                       })
                 ],
                 submit: (v) async {
-                  await api
+                  final saved = await api
                       .request('/me/contractor-profile', method: 'PUT', body: {
                     'title': v['title'],
                     'description': v['description'],
@@ -3923,9 +4006,27 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
                     if (p != null) 'expected_version': p['version']
                   });
                   me = await api.request('/me') as Json;
-                  success('Черновик сохранён');
+                  await api.request('/me/contractor-profile/publish',
+                      method: 'POST',
+                      body: {'expected_version': saved['version']});
                   serviceCategories = null;
-                  reload();
+                  if (!mounted) return;
+                  await showDialog<void>(
+                      context: context,
+                      barrierDismissible: false,
+                      builder: (context) => AlertDialog(
+                              icon: const Icon(Icons.check_circle,
+                                  color: Colors.green, size: 56),
+                              title: const UiText('Профиль опубликован'),
+                              content: const UiText(
+                                  'Ваш профиль специалиста опубликован и доступен заказчикам. Теперь вы можете откликаться на заказы.'),
+                              actions: [
+                                FilledButton(
+                                    onPressed: () =>
+                                        Navigator.of(context).pop(),
+                                    child: const UiText('Понятно'))
+                              ]));
+                  go('services');
                 },
                 after: [
                   if (p != null) ...[
@@ -3949,16 +4050,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
                           count: (p['gallery_ids'] as List? ?? []).length,
                           onSaved: reload),
                   ],
-                  if (p != null && ['draft', 'rejected'].contains(p['status']))
-                    button(
-                        'Опубликовать',
-                        () => act(() async {
-                              await api.request(
-                                  '/me/contractor-profile/publish',
-                                  method: 'POST',
-                                  body: {'expected_version': p['version']});
-                              go('services');
-                            }))
+
                 ]));
       }));
   void updateGallery(Json profile, List<String> photos, VoidCallback reload) =>
@@ -5398,7 +5490,17 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
                   ])),
           const SizedBox(height: 16),
           for(final discount in (data['discounts'] as List? ?? []).cast<Json>())
-            DataCard('Персональная скидка ${discount['percent']}%',subtitle:'${(discount['services'] as List? ?? []).map((v)=>switch(v){'all'=>'Все услуги','standard'=>'Стандарт','premium'=>'Премиум','customer'=>'Подписка заказчика','renewal'=>'Продление','upgrade'=>'Переход на Премиум','top100'=>'Топ-100','boost'=>'Продвижение',_=>'Услуга'}).join(' · ')}\nДо ${DateFormat('dd.MM.yyyy HH:mm').format(DateTime.parse(discount['valid_until']).toLocal())}',status:discount['status']=='active'&&DateTime.parse(discount['valid_until']).isAfter(api.clock.now)?'Действует':discount['status']=='used'?'Использована':'Срок истёк'),
+            DataCard('Персональная скидка ${discount['percent']}%',subtitle:'${(discount['services'] as List? ?? []).map((v) => switch (v) {
+                          'all' => 'Все услуги',
+                          'standard' => 'Стандарт',
+                          'premium' => 'Премиум',
+                          'customer' => 'Подписка заказчика',
+                          'renewal' => 'Продление',
+                          'upgrade' => 'Переход на Премиум',
+                          'top100' => 'Топ-100',
+                          'boost' => 'Продвижение',
+                          _ => 'Услуга'
+                        }).join(' · ')}\nДо ${DateFormat('dd.MM.yyyy HH:mm').format(DateTime.parse(discount['valid_until']).toLocal())}',status:discount['status']=='active'&&DateTime.parse(discount['valid_until']).isAfter(api.clock.now)?'Действует':discount['status']=='used'?'Использована':'Срок истёк'),
           for (final reward in rewards)
             ReferralRewardCard(now: () => api.clock.now,
                 key: ValueKey('referral-reward:${reward['id']}'),

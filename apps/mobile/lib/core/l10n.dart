@@ -31,6 +31,7 @@ String errorText(BuildContext context, Object error) {
         'IDEMPOTENCY_CONFLICT':
             'Данные изменились. Обновите экран и повторите действие.',
         'VALIDATION_ERROR': 'Проверьте заполненные поля.',
+        'SPECIALIST_PROFILE_REQUIRED': 'Заполните и опубликуйте профиль специалиста, чтобы откликаться на заказы.',
         'ENTITLEMENT_REQUIRED':
             'Нужен действующий доступ. Откройте «Мой доступ».',
         'CONSENT_REQUIRED':

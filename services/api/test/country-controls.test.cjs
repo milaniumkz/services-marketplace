@@ -1,3 +1,4 @@
+const {publishedSpecialist}=require('./paid-specialist-fixture.cjs');
 const {paidCustomer}=require('./paid-customer-fixture.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
@@ -21,7 +22,8 @@ test('regional controls require independent approval and stop registration and n
   }
   const user=await api.store.get(executor.user.id);await api.store.put({...user,roles:['customer','executor'],verification:'passed'});
   for(const session of [customer,executor])await api.store.put({id:randomUUID(),kind:'grant',owner:session.user.id,country:'KZ',version:1,created_at:new Date().toISOString(),valid_until:new Date(Date.now()+86400000).toISOString(),capabilities:['publish_order','search_full','send_offer','select_offer'],source:'isolated-country-fixture'});
-  const draft=await call(customer,'POST','/orders',{title:'Работа до приостановки',description:'Достаточно подробное описание для проверки рабочей цепочки.',category_id:'1',city:'Алматы',budget_amount:10000});
+  await publishedSpecialist(api,executor);
+ const draft=await call(customer,'POST','/orders',{title:'Работа до приостановки',description:'Достаточно подробное описание для проверки рабочей цепочки.',category_id:'1',city:'Алматы',budget_amount:10000});
   const order=await call(customer,'POST','/orders/'+draft.id+'/publish',{expected_version:draft.version});
   const offer=await call(executor,'POST','/orders/'+order.id+'/offers',{text:'Выполню работу',amount:10000,acknowledged_revision:order.revision});
   const selected=await call(customer,'POST','/orders/'+order.id+'/select',{expected_version:order.version,offer_id:offer.id,offer_version:offer.version});

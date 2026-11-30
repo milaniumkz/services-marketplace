@@ -1,3 +1,4 @@
+const {paidSpecialist}=require('./paid-specialist-fixture.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
 const {Marketplace}=require('../dist/marketplace'),{Store}=require('../dist/store');
 const row=(kind,owner,extra={})=>({id:randomUUID(),kind,owner,country:'KZ',version:1,created_at:new Date().toISOString(),...extra});
@@ -46,6 +47,7 @@ test('legacy profile form rebases unrelated background updates after a photo upl
  const api=new Marketplace(new Store('memory://'));await api.initialize();
  try{
  const u=await api.handle('POST','/auth/register',{country:'KZ',phone:'+77000000904',password:'Profile rebase test password'});
+ await paidSpecialist(api,u);
  const call=(m,p,b={})=>api.handle(m,p,b,'Bearer '+u.access_token,randomUUID());
  const category=(await call('GET','/catalog/categories')).items[0].id;
  let p=await call('PUT','/me/contractor-profile',{title:'Услуги исполнителя',description:'Описание услуг исполнителя достаточно подробное.',city:'Астана',category_id:category});

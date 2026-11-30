@@ -32,6 +32,7 @@ async function main(){
     const peer=(await request('POST','/auth/register',{country:'KZ',phone:'+77000000402',password:'another long isolated validation password',display_name:'HTTP peer fixture'})).data;
     const user=await api.store.get(peer.user.id);await api.store.put({...user,verification:'passed',roles:['customer','executor'],fixture:true});
     await api.store.put({id:randomUUID(),kind:'grant',owner:user.id,country:'KZ',version:1,created_at:new Date().toISOString(),valid_until:new Date(Date.now()+86400000).toISOString(),source:'isolated_fixture',capabilities:['search_full','send_offer']});
+    await require('../services/api/test/paid-specialist-fixture.cjs').publishedSpecialist(api,peer);
     const order=(await request('POST','/orders',{title:'HTTP lifecycle fixture',description:'Synthetic isolated data to verify actual transport and event authorization.',category_id:'1',city:'Алматы',budget_amount:10000},login.access_token)).data;
     const published=(await request('POST',`/orders/${order.id}/publish`,{expected_version:order.version},login.access_token)).data;
     const offer=(await request('POST',`/orders/${order.id}/offers`,{text:'HTTP offer fixture',amount:10000,acknowledged_revision:published.revision},peer.access_token)).data;

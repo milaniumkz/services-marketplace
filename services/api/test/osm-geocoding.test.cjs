@@ -1,3 +1,4 @@
+const {publishedSpecialist}=require('./paid-specialist-fixture.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
 const {Store}=require('../dist/store'),{OsmGeocoder,geocode,geoPoint,orderAddress}=require('../dist/osm-geocoding'),{publicContent}=require('../dist/content-revisions');
 test('OSM requests identify JOBA, serialize cache misses and reuse cached/in-flight searches',async()=>{
@@ -24,7 +25,8 @@ test('order API saves GPS address, public search strips precise coordinates, ass
  const {Marketplace}=require('../dist/marketplace'),{paidCustomer}=require('./paid-customer-fixture.cjs');const api=new Marketplace(new Store('memory://'));await api.initialize();try{
  const call=(u,method,path,body={},query={})=>api.handle(method,path,body,u?'Bearer '+u.access_token:undefined,randomUUID(),query,'osm-address-test');
  const register=phone=>call(null,'POST','/auth/register',{country:'KZ',phone,password:'Isolated OSM password'});
- const customer=await register('+77000000971'),worker=await register('+77000000972');await paidCustomer(api,customer);
+ const customer=await register('+77000000971'),worker=await register('+77000000972');
+ await publishedSpecialist(api,worker);await paidCustomer(api,customer);
  await api.store.put({...await api.store.get(customer.user.id),verification:'passed'});await api.store.put({...await api.store.get(worker.user.id),roles:['customer','executor'],active_role:'executor',verification:'passed'});
  await api.store.put({id:randomUUID(),kind:'grant',owner:worker.user.id,country:'KZ',version:1,created_at:new Date().toISOString(),valid_until:new Date(Date.now()+86400000).toISOString(),capabilities:['search_full','send_offer']});
  const draft=await call(customer,'POST','/orders',{title:'Штукатурка стен дома',description:'Необходимо заштукатурить стены внутри дома.',category_id:'1',city:'Караганда',exact_address:'Приватный адрес 123',exact_location:{latitude:49.812345,longitude:73.123456}});

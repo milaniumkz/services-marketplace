@@ -1,3 +1,4 @@
+const {paidSpecialist}=require('./paid-specialist-fixture.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
 const {mkdtemp,rm}=require('node:fs/promises'),{tmpdir}=require('node:os'),{join}=require('node:path');
 const {Marketplace}=require('../dist/marketplace'),{Store}=require('../dist/store'),{Providers}=require('../dist/providers'),{PrivateFiles}=require('../dist/private-files');
@@ -6,6 +7,7 @@ test('existing RU app saves more than ten selected service categories, reloads a
  const dir=await mkdtemp(join(tmpdir(),'joba-profile-categories-')),api=new Marketplace(new Store('memory://'),new Providers(),new PrivateFiles(dir));await api.initialize();try{
  const session=await api.handle('POST','/auth/register',{country:'RU',phone:'+79123456789',password:'Isolated profile categories password'}),token='Bearer '+session.access_token;
  const call=(method,path,body={},key=randomUUID())=>api.handle(method,path,body,token,key);
+ await paidSpecialist(api,session);
  const categoryIds=[];for(let i=0;i<12;i++){const id=randomUUID();categoryIds.push(id);await api.store.put({id,kind:'category',country:'RU',owner:'system',version:1,created_at:new Date().toISOString(),status:'effective',title:'Тестовая услуга '+i,payload:{category_id:id,labels:{ru:'Тестовая услуга '+i},parent_id:null,schema:{properties:{},required:[]}}});}
  const body={title:'Ремонт квартир и бытовые услуги',description:'Опыт работы восемь лет, ремонт помещений и установка оборудования.',city:'Самара',category_id:categoryIds[0],category_ids:categoryIds,work_modes:['onsite'],service_cities:['Самара'],languages:['ru'],travel_radius_km:10,experience_years:8,price:{mode:'negotiable',currency:'RUB'}};
  const key=randomUUID();let saved=await call('PUT','/me/contractor-profile',body,key);assert.equal((await call('PUT','/me/contractor-profile',body,key)).id,saved.id);

@@ -1,3 +1,4 @@
+const {publishedSpecialist}=require('./paid-specialist-fixture.cjs');
 const {paidCustomer}=require('./paid-customer-fixture.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
@@ -81,7 +82,8 @@ test('portfolio square crop creates an owned private derivative and rejects anot
 });
 test('offer revision edits and acknowledgement commit together and reject a stale revision without mutation',async()=>{
  const a=fixture();await a.initialize();try{
-  const u=await reg(a,'750'),v=await reg(a,'751');await a.store.put({...await a.store.get(u.user.id),verification:'passed',roles:['customer','executor']});
+  const u=await reg(a,'750'),v=await reg(a,'751');
+ await publishedSpecialist(a,u);await a.store.put({...await a.store.get(u.user.id),verification:'passed',roles:['customer','executor']});
   await a.store.put(record('grant',u.user.id,{valid_until:new Date(Date.now()+86400000).toISOString(),capabilities:['send_offer']}));
   const order=record('order',v.user.id,{status:'open',revision:2,expires_at:new Date(Date.now()+86400000).toISOString()});await a.store.put(order);
   const offer=record('offer',u.user.id,{order_id:order.id,status:'active',amount:10000,text:'Исходный комментарий',acknowledged_revision:1});await a.store.put(offer);

@@ -1,3 +1,4 @@
+const {paidSpecialist}=require('./paid-specialist-fixture.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {randomUUID,randomBytes}=require('node:crypto');
@@ -9,6 +10,7 @@ test('staff scenario reads are scoped; dry-run matches the actual engine without
  const a=new Marketplace(new Store('memory://'));await a.initialize();try{
   const password='Isolated scenario staff password';const register=phone=>a.handle('POST','/auth/register',{country:'KZ',phone,password},undefined,randomUUID(),{},phone);
   const u=await register('+77000000851'),member=await register('+77000000852');
+ await paidSpecialist(a,member);
   const secret=randomBytes(20).toString('hex');await a.store.put({...await a.store.get(u.user.id),staff_permissions:['administrator'],totp_secret:secret});
   const staff=await a.handle('POST','/auth/staff-login',{country:'KZ',phone:u.user.phone,password,mfa_code:totp(secret)},undefined,undefined,{},'scenario-staff');
   const call=(m,p,b={},q={},s=staff)=>a.handle(m,p,b,'Bearer '+s.access_token,randomUUID(),q,'scenario');

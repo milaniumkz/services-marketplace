@@ -217,7 +217,7 @@ export class Marketplace {
         if(!consent?.accepted||document.minimum_age===18&&consent.age_confirmed!==true)fail(403,'CONSENT_REQUIRED','Примите условия и политику конфиденциальности перед началом работы',{document_id:document.id});
       }
     }
-    if(forReview)return;
+    if(forReview&&capability!=='publish_profile')return;
     if(capability==='send_offer'){const profile=(await this.store.all('contractor',a.country)).find(r=>r.owner===a.id);if(profile?.status==='paused'||profile?.availability==='paused')fail(403,'FORBIDDEN','Приём новых предложений приостановлен');}
     // Respondent profiles, selection and existing work stay available after expiry.
     // Document checks are voluntary; plans control only paid capabilities.
@@ -238,8 +238,9 @@ export class Marketplace {
     if(capability==='view_contractors')capability='search_full';
     await activatePeriods(this.store,a.user);
     await this.promotionGrant(a);
-    const grants=(await this.store.select('grant',a.country,{owner:a.id,limit:1000})).filter(r=>r.owner===a.id && r.valid_until>new Date().toISOString() && r.capabilities.includes(capability)&&r.role!=='customer'&&r.plan!=='customer'&&(r.balance===undefined||r.balance>0));
+    const grants=(await this.store.select('grant',a.country,{owner:a.id,limit:1000})).filter(r=>r.owner===a.id && r.valid_until>new Date().toISOString() && (!r.valid_from||r.valid_from<=new Date().toISOString()) && r.capabilities.includes(capability)&&r.role!=='customer'&&r.plan!=='customer'&&(r.balance===undefined||r.balance>0));
     if(!grants.length)fail(403,'ENTITLEMENT_REQUIRED','Нужен действующий доступ',{capability});
+    if(capability==='send_offer'){const profile=(await this.store.all('contractor',a.country)).find(r=>r.owner===a.id);if(!profile||profile.status!=='published'||['hidden','quarantined','rejected'].includes(profile.moderation_status))fail(403,'SPECIALIST_PROFILE_REQUIRED','Заполните и опубликуйте профиль специалиста, чтобы откликаться на заказы.');}
     const selected=grants.find(g=>g.balance===undefined)??grants[0];
     if(consume&&selected.balance!==undefined&&['publish_order','send_offer','select_offer','publish_profile'].includes(capability)) {
       await this.store.put({...selected,balance:selected.balance-1,version:selected.version+1});
@@ -658,7 +659,16 @@ export class Marketplace {
     }
     if(path==='/me/legal-holds'&&method==='GET'){const page=await this.page('legal_hold',a,q,{subjectUser:a.id});return {...page,items:page.items.map(r=>({id:r.id,status:r.status,fields:r.fields,basis:r.basis,review_at:r.review_at,created_at:r.created_at}))};}
     if(path==='/me/consents'&&method==='GET'){const docs=await this.store.all('legal_document',a.country);return {items:(await this.store.all('consent',a.country)).filter(x=>x.owner===a.id).sort((x,y)=>(y.sequence??0)-(x.sequence??0)).map(c=>({...c,document_type:docs.find(d=>d.id===c.document_id)?.type}))};}
-    if(path==='/me/contractor-profile'&&method==='GET'){const profile=(await db.query<{data:RecordData}>("SELECT data FROM records WHERE kind='contractor' AND country=$1 AND owner=$2 LIMIT 1",[a.country,a.id])).rows[0]?.data;return {communication_languages:(await communicationLanguages(this.store,a.country)).items,profile:profile?{...editableContent(profile),public_visible:profile.status==='published'&&!['hidden','quarantined','rejected'].includes(profile.moderation_status)&&a.user.status==='active'}:null};}
+    if(method!=='GET'&&method!=='DELETE'&&(path.startsWith('/me/contractor-profile')||path.startsWith('/me/portfolio-projects'))&&!(path==='/me/contractor-profile/availability'&&b.availability==='paused'))await this.entitlement(a,'publish_profile',false,false);
+    if(path==='/me/contractor-profile/draft'&&method==='PUT'){
+      if(!b.fields||typeof b.fields!=='object'||Array.isArray(b.fields))fail(400,'VALIDATION_ERROR','Проверьте поля черновика');
+      const keys=['title','description','category_id','city','work_mode','service_cities','languages','travel_radius_km','experience_years','availability','price_mode','price_min','price_max','price_unit'];
+      const fields:Record<string,string>={};for(const key of keys)if(b.fields[key]!==undefined){if(typeof b.fields[key]!=='string'||b.fields[key].length>(key==='description'?3000:500))fail(400,'VALIDATION_ERROR','Проверьте поле '+key);fields[key]=b.fields[key];}
+      const categoryIds=b.category_ids??[];if(!Array.isArray(categoryIds)||categoryIds.length>200||categoryIds.some((id:any)=>typeof id!=='string'||id.length>100))fail(400,'VALIDATION_ERROR','Проверьте категории');
+      const old=(await this.store.select('specialist_draft',a.country,{owner:a.id,limit:1}))[0];
+      return this.store.put({...old??this.record('specialist_draft',a),fields,category_ids:categoryIds,status:'draft',version:old?old.version+1:1});
+    }
+    if(path==='/me/contractor-profile'&&method==='GET'){const profile=(await db.query<{data:RecordData}>("SELECT data FROM records WHERE kind='contractor' AND country=$1 AND owner=$2 LIMIT 1",[a.country,a.id])).rows[0]?.data;return {saved_draft:(await this.store.select('specialist_draft',a.country,{owner:a.id,statuses:['draft'],limit:1}))[0]??null,communication_languages:(await communicationLanguages(this.store,a.country)).items,profile:profile?{...editableContent(profile),public_visible:profile.status==='published'&&!['hidden','quarantined','rejected'].includes(profile.moderation_status)&&a.user.status==='active'}:null};}
     if(path==='/me/contractor-profile/public-location'&&method==='PATCH'){
       const p=(await this.store.select('contractor',a.country,{owner:a.id,limit:1}))[0];if(!p)fail(404,'NOT_FOUND','Профиль не найден');this.version(p,b);
       if(typeof b.enabled!=='boolean')fail(400,'VALIDATION_ERROR','Подтвердите видимость зоны');
@@ -697,7 +707,7 @@ export class Marketplace {
     }
     if(path==='/me/contractor-profile/publish'&&method==='POST') {
       await this.entitlement(a,'publish_profile',true,false,true);const p=(await this.store.all('contractor',a.country)).find(x=>x.owner===a.id);if(!p)fail(404,'NOT_FOUND','Профиль не найден');this.version(p!,b);
-      if(!['draft','rejected'].includes(editableContent(p!).status))fail(409,'STATE_CONFLICT','Нет черновика для публикации');return this.publishOwnContent(p!);
+      if(!['draft','rejected'].includes(editableContent(p!).status))fail(409,'STATE_CONFLICT','Нет черновика для публикации');const published=await this.publishOwnContent(p!);for(const draft of await this.store.select('specialist_draft',a.country,{owner:a.id,limit:1}))await this.store.put({...draft,status:'archived',fields:{},category_ids:[],version:draft.version+1});return published;
     }
     if(path==='/me/content-revisions'&&method==='GET'){if(q.source_id){const source=await this.object(String(q.source_id),a,undefined,true);if(!['contractor','portfolio'].includes(source.kind))fail(404,'NOT_FOUND','Материал не найден');}return this.page('content_revision',a,q,{owner:a.id});}
     if(path==='/me/portfolio-projects'&&method==='GET')return {items:(await this.store.all('portfolio',a.country)).filter(x=>x.owner===a.id&&x.status!=='archived').sort((x,y)=>(x.position??0)-(y.position??0)||x.id.localeCompare(y.id)).map(editableContent)};
@@ -750,12 +760,12 @@ export class Marketplace {
       }));if(contractor[3]){const category=visible[0].category_id?await this.store.get(visible[0].category_id):undefined;return {...visible[0],category_name:category?.kind==='category'&&category.country===a.country?category.name:undefined,contractor_id:p.id,contractor_name:owner!.display_name,contractor_avatar_id:owner!.avatar_id};}return {...page!,items:visible};
     }
     const presence=path.match(/^\/users\/([^/]+)\/presence$/);
-    if(presence&&method==='GET'){if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(presence[1]))fail(404,'NOT_FOUND','Пользователь недоступен');const target=await this.object(presence[1],a,'user');if(target.status!=='active'||target.staff_access_mode==='managed'||target.staff_permissions?.length||await this.blocked(a,target.id))fail(404,'NOT_FOUND','Пользователь недоступен');return this.online.status(target.id);}
+    if(presence&&method==='GET'){if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(presence[1]))fail(404,'NOT_FOUND','Пользователь недоступен');const target=await this.object(presence[1],a,'user');if(target.status!=='active'||target.staff_access_mode==='managed'||target.staff_permissions?.length||await this.blocked(a,target.id))fail(404,'NOT_FOUND','Пользователь недоступен');return this.online.status(target.id,target.last_seen_at);}
     const publicCustomer=path.match(/^\/customers\/([^/]+)$/);
     if(publicCustomer&&method==='GET') {
       await this.entitlement(a,'search_full');const u=await this.object(publicCustomer[1],a,'user');if(u.status!=='active'||u.staff_permissions?.length||await this.blocked(a,u.id))fail(404,'NOT_FOUND','Профиль недоступен');
       const reviews=(await this.store.all('review',a.country)).filter(r=>r.target_id===u.id&&r.status==='published'&&r.moderation_status!=='quarantined');
-      return {...safeUser(u),presence:this.online.status(u.id),city_source:'self_reported',completed_orders:(await this.store.all('order',a.country)).filter(o=>o.owner===u.id&&o.status==='completed').length,rating:{count:reviews.length,average:reviews.length?reviews.reduce((sum,r)=>sum+r.rating,0)/reviews.length:null}};
+      return {...safeUser(u),presence:this.online.status(u.id,u.last_seen_at),city_source:'self_reported',completed_orders:(await this.store.all('order',a.country)).filter(o=>o.owner===u.id&&o.status==='completed').length,rating:{count:reviews.length,average:reviews.length?reviews.reduce((sum,r)=>sum+r.rating,0)/reviews.length:null}};
     }
     const publicReviews=path.match(/^\/users\/([^/]+)\/reviews$/);
     if(publicReviews&&method==='GET'){const target=await this.object(publicReviews[1],a,'user');if(q.direction==='sent'&&target.id!==a.id)fail(403,'FORBIDDEN','Отправленные отзывы доступны только автору');if(target.id!==a.id){if(target.roles?.includes('executor'))await this.entitlement(a,'view_contractors');else await this.entitlement(a,'search_full');if(target.status!=='active'||target.staff_permissions?.length||await this.blocked(a,target.id))fail(404,'NOT_FOUND','Профиль недоступен');}if(q.direction&&!['received','sent'].includes(q.direction))fail(400,'VALIDATION_ERROR','Выберите полученные или отправленные отзывы');return this.list((await this.store.all('review',a.country)).filter(r=>q.direction==='sent'?r.owner===a.id:r.target_id===publicReviews[1]&&r.status==='published'&&!['quarantined','hidden','rejected'].includes(r.moderation_status)),q);}
@@ -790,7 +800,7 @@ export class Marketplace {
         const customer=await this.store.get(o.owner),executor=o.executor_id?await this.store.get(o.executor_id):undefined;
         const assignment=participant&&o.assignment_id?await this.store.get(o.assignment_id):undefined;
         const review=participant?(await db.query<{data:RecordData}>("SELECT data FROM records WHERE kind='review' AND country=$1 AND owner=$2 AND data->>'order_id'=$3 LIMIT 1",[a.country,a.id,o.id])).rows[0]?.data:undefined;
-        const person=(user:RecordData|undefined)=>user?{id:user.id,display_name:user.display_name,avatar_id:user.avatar_id,city:user.city,verified:user.verification==='passed',presence:this.online.status(user.id)}:null;
+        const person=(user:RecordData|undefined)=>user?{id:user.id,display_name:user.display_name,avatar_id:user.avatar_id,city:user.city,verified:user.verification==='passed',presence:this.online.status(user.id,user.last_seen_at)}:null;
         return {...(participant?o:publicContent(o)),exact_address:participant?o.exact_address:undefined,exact_location:participant?o.exact_location:undefined,customer:person(customer),executor:participant?person(executor):undefined,conversation_id:assignment?.conversation_id,my_review:review,offer_policy:offerPolicy(o,settings.offer_expiry_hours)};
       }
       if(method==='GET'&&action==='offers'){if(o.owner!==a.id)fail(404,'NOT_FOUND','Заказ не найден');return {items:await offerPeople(this.store,a.country,(await this.store.all('offer',a.country)).filter(x=>x.order_id===o.id).map(x=>presentOffer(x,settings.offer_expiry_hours,new Date(),o)))};}
@@ -944,7 +954,7 @@ export class Marketplace {
         const canDecide=!blocked&&order?.owner===a.id&&order.status==='open'&&offer?.status==='active'&&!offerExpired(offer,settings.offer_expiry_hours)&&offer.acknowledged_revision===order.revision;
         return {id:r.id,status:r.status,order_id:r.order_id,order_title:order?.title??'',can_decide:canDecide,order_version:order?.version,offer_id:offer?.id,offer_version:offer?.version,
           order_status:order?.status,order_amount:order?.agreed_amount??order?.budget_amount,currency:order?.currency,
-          peer:visiblePeer?{id:peer.id,display_name:peer.display_name,avatar_id:peer.avatar_id,presence:this.online.status(peer.id)}:null,blocked,blocked_reason};
+          peer:visiblePeer?{id:peer.id,display_name:peer.display_name,avatar_id:peer.avatar_id,presence:this.online.status(peer.id,peer.last_seen_at)}:null,blocked,blocked_reason};
       }
       return r;
     }
@@ -952,7 +962,7 @@ export class Marketplace {
     if(path==='/me/conversations'&&method==='GET'){
       const page=await this.page('conversation',a,q,{member:a.id});if(!page.items.length)return page;
       const summaries=await db.query<{id:string;peer:any;order_title:string;order_status:string;last_message:any;unread_count:string}>(`
-        SELECT c.id,jsonb_build_object('id',peer.id,'display_name',peer.data->>'display_name','avatar_id',peer.data->>'avatar_id') AS peer,
+        SELECT c.id,jsonb_build_object('id',peer.id,'display_name',peer.data->>'display_name','avatar_id',peer.data->>'avatar_id','last_seen_at',peer.data->>'last_seen_at') AS peer,
           o.data->>'title' AS order_title,o.data->>'status' AS order_status,last_message.data AS last_message,
           (SELECT count(*) FROM records m WHERE m.kind='message' AND m.country=c.country AND m.data->>'thread_id'=c.id::text AND m.owner<>$3
             AND (m.data->>'sequence')::int>COALESCE((c.data->'read_sequences'->>$3)::int,0)
@@ -966,7 +976,7 @@ export class Marketplace {
         WHERE c.id=ANY($1::uuid[]) AND c.country=$2 AND c.kind='conversation' AND COALESCE(c.data->'members','[]'::jsonb) ? $3`,[page.items.map(c=>c.id),a.country,a.id]);
       return {...page,items:page.items.map(c=>{const summary=summaries.rows.find(r=>r.id===c.id)!,m=summary.last_message;
         const hidden=m&&(['hidden','rejected'].includes(m.moderation_status)||m.moderation_status==='quarantined'&&m.owner!==a.id);
-        return {id:c.id,status:c.status,order_id:c.order_id,order_title:summary.order_title,order_status:summary.order_status,peer:summary.peer?.id?{...summary.peer,presence:this.online.status(summary.peer.id)}:null,
+        return {id:c.id,status:c.status,order_id:c.order_id,order_title:summary.order_title,order_status:summary.order_status,peer:summary.peer?.id?{...summary.peer,presence:this.online.status(summary.peer.id,summary.peer.last_seen_at)}:null,
           unread_count:Number(summary.unread_count),last_message:m?{text:m.tombstone||hidden?'':String(m.text??'').slice(0,200),created_at:m.created_at,tombstone:m.tombstone===true,hidden,has_attachments:!hidden&&!m.tombstone&&!!m.upload_ids?.length}:null};})};
     }
     const readConversation=path.match(/^\/conversations\/([^/]+)\/(read|delivered)$/);

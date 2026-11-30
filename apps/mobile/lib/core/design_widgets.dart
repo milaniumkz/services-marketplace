@@ -221,6 +221,7 @@ class JobaNavigation extends StatelessWidget {
                 for (final item in [
                   ('home', 'Главная', 'home'),
                   (executor ? 'jobs' : 'orders', executor ? 'Заказы' : 'Мои заказы', executor ? 'search' : 'brief'),
+                  if (executor) ('services', 'Мои услуги', 'tool'),
                   ('messages', 'Сообщения', 'chat'),
                   ('notifications', 'События', 'bell'),
                   ('account', 'Профиль', 'user')
@@ -237,7 +238,7 @@ class JobaNavigation extends StatelessWidget {
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         const SizedBox(height: 10),
-                                        Badge(isLabelVisible:(item.$1=='messages'?messageCount:item.$1=='notifications'?notificationCount:0)>0,label:Text('${(item.$1=='messages'?messageCount:notificationCount)>99?'99+':item.$1=='messages'?messageCount:notificationCount}'),child:JobaIcon(item.$3,size:22,color:navy)),
+                                        Badge(isLabelVisible:(item.$1=='messages'?messageCount:item.$1=='notifications'?notificationCount:0)>0,label:Text('${(item.$1 == 'messages' ? messageCount : notificationCount) > 99 ? '99+' : item.$1 == 'messages' ? messageCount : notificationCount}'),child:JobaIcon(item.$3,size:22,color:navy)),
                                         const SizedBox(height: 4),
                                         UiText(item.$2,
                                             style: TextStyle(

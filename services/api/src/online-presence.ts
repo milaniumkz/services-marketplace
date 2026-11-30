@@ -9,5 +9,5 @@ export class OnlinePresence {
  disconnect(connection:string){this.connections.delete(connection);}
  private prune(){const now=this.clock();for(const [key,value]of this.connections)if(now-value.seen>this.timeoutMs)this.connections.delete(key);}
  count(country='ALL'){this.prune();return new Set([...this.connections.values()].filter(v=>country==='ALL'||v.country===country).map(v=>v.user)).size;}
- status(user:string){this.prune();return {online:[...this.connections.values()].some(v=>v.user===user),checked_at:new Date(this.clock()).toISOString()};}
+ status(user:string,lastSeen?:string){this.prune();return {online:[...this.connections.values()].some(v=>v.user===user),last_seen_at:lastSeen&&Number.isFinite(Date.parse(lastSeen))?new Date(Math.min(Date.parse(lastSeen),this.clock())).toISOString():null,checked_at:new Date(this.clock()).toISOString()};}
 }

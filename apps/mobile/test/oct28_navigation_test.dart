@@ -103,8 +103,9 @@ void main() {
         t.widget<JobaNavigation>(find.byType(JobaNavigation)).messageCount, 0);
   });
   testWidgets(
-      'new executor fills services without document onboarding; voluntary review never blocks categories',
+      'specialist activates access before services; voluntary documents never block categories',
       (t) async {
+    var access=false;
     var profile = <String, dynamic>{
       'id': 'new-worker',
       'country': 'KZ',
@@ -125,7 +126,7 @@ void main() {
           ...Map<String, dynamic>.from(jsonDecode(r.body)),
           'version': profile['version'] + 1
         };
-      final dynamic data = path == '/me'
+      final dynamic data = path == '/me/entitlements' ? {'items':access?[{'role':'executor','plan':'standard','capabilities':['publish_profile'],'valid_until':DateTime.now().toUtc().add(const Duration(days:30)).toIso8601String()}]:[]} : path == '/me'
           ? profile
           : path == '/me/verification'
               ? {
@@ -160,6 +161,9 @@ void main() {
     state.go('services');
     await t.pumpAndSettle();
     expect(find.byType(VerificationEditor), findsNothing);
+    expect(find.text('Активировать подписку'), findsOneWidget);
+    expect(find.text('Категории услуг'), findsNothing);
+    access=true;state.go('home');state.go('services');await t.pumpAndSettle();
     expect(find.text('Категории услуг'), findsOneWidget);
     profile = {...profile, 'verification': 'pending_review'};
     state.me = profile;
