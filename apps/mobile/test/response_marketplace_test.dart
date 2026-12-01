@@ -31,7 +31,7 @@ void main(){
   await t.scrollUntilVisible(find.text('Мастер рядом'),150,scrollable:find.byType(Scrollable).first);await t.pumpAndSettle();expect(find.text('Мастер рядом'),findsOneWidget);expect(find.text('Подтвердить личность'),findsNothing);expect(t.takeException(),isNull);
   state.go('account');await t.pumpAndSettle();expect(find.text('Добровольная проверка документов'),findsOneWidget);
   state.go('order','own-order');await t.pumpAndSettle();await t.scrollUntilVisible(find.text('Удалить заказ'),250,scrollable:find.byType(Scrollable).first);await t.pumpAndSettle();await t.tap(find.text('Удалить заказ'));await t.pumpAndSettle();expect(deleted,true);expect(state.route,'orders');expect(requests.where((r)=>r=='DELETE /orders/own-order').length,1);
-  user['roles']=['customer','executor'];user['active_role']='executor';state.me=user;state.executor=true;state.go('services');await t.pumpAndSettle();expect(state.route,'services');expect(find.text('Мои услуги'),findsNWidgets(2));expect(find.text('Активировать подписку'),findsOneWidget);expect(requests,isNot(contains('GET /me/contractor-profile')));expect(requests.any((r)=>r.contains('/me/verification')),false);expect(t.takeException(),isNull);
+  user['roles']=['customer','executor'];user['active_role']='executor';state.me=user;state.executor=true;state.go('services');await t.pumpAndSettle();expect(state.route,'services');expect(find.text('Мои услуги'),findsNWidgets(2));expect(find.text('Активировать подписку'),findsOneWidget);expect(find.text('Категории услуг'),findsNothing);expect(requests,contains('GET /me/contractor-profile'));expect(requests.any((r)=>r.contains('/me/verification')),false);expect(t.takeException(),isNull);
   await t.pumpWidget(const SizedBox());api.dispose();
  });
 }
