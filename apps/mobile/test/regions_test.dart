@@ -80,7 +80,11 @@ void main() {
     await expectLater(state.chooseCountry('BY'), throwsA(isA<ApiException>()));
     expect(state.api, original);
     expect(original.authenticated, true);
-    expect(requests, isEmpty);
+    expect(requests, hasLength(1));
+    expect(requests.single.url.path, '/api/v1/public/client-presentation');
+    expect(requests.single.url.host, 'kg.example');
+    expect(requests.single.url.queryParameters['country'], 'KG');
+    expect(requests.single.headers['Authorization'], isNull);
 
     await state.chooseCountry('KZ');
     await tester.pumpAndSettle();

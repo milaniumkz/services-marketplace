@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'ui_translations.dart';
 import 'api.dart';
+import 'client_presentation.dart';
 
 /// Apply only to interface labels. User descriptions and messages remain verbatim.
 String localize(BuildContext context, String source) =>
+    context.dependOnInheritedWidgetOfExactType<ClientPresentationScope>()?.notifier?.label(source,Localizations.localeOf(context).languageCode) ??
     uiTranslations[source]?[Localizations.localeOf(context).languageCode] ??
     source;
 

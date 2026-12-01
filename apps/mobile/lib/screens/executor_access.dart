@@ -217,7 +217,8 @@ class _ExecutorAccessState extends State<ExecutorAccess> {
     final plan=subscription?['plan'];
     final renewalOffers=offers.where((o)=>o['plan']==plan&&!['upgrade','downgrade','addon'].contains(o['offer_kind'])).toList();
     final currentPrices=(config['plans'] as List? ?? []).cast<Json>().where((p)=>p['code']==plan).toList();
-    final Json? price=renewalOffers.isNotEmpty?renewalOffers.first:currentPrices.isNotEmpty?{...currentPrices.first,'period':'days'}:null;
+    final serverRenewal=subscription?['renewal_price'];
+    final Json? price=renewalOffers.isNotEmpty?renewalOffers.first:serverRenewal is Map&&serverRenewal['plan']==plan?Json.from(serverRenewal):currentPrices.isNotEmpty?{...currentPrices.first,'period':'days'}:null;
     if (choosing && config['paid_checkout_enabled'] == false) return ListView(padding: const EdgeInsets.all(20), children: [
       const UiHeading('Доступ к JOBA', 'Оплата через банк временно недоступна.'),
       if(widget.api!=null)WebRewardEntry(api:widget.api!,onSelect:(target)=>onGo('reward',target)),

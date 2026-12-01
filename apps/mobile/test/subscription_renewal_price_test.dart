@@ -18,4 +18,9 @@ void main(){
  testWidgets('missing current price cannot turn the old purchase into a future charge',(t)async{
   await t.pumpWidget(MaterialApp(home:Scaffold(body:ExecutorAccess(choosing:false,grants:[],subscriptions:[{'id':'old','plan':'standard','status':'active','valid_until':'2099-01-01T00:00:00Z','price':{'amount_minor':70000,'currency':'KZT'}}],config:{},onGo:(_,__){}))));await t.scrollUntilVisible(find.text('Цена продления сейчас'),200,scrollable:find.byType(Scrollable).first);expect(find.text('Уточняется в разделе доступа'),findsOneWidget);expect(find.textContaining('700 ₸'),findsNothing);await t.pumpWidget(const SizedBox());
  });
+ testWidgets('server renewal presentation updates price without reusing purchase snapshot',(t)async{
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:ExecutorAccess(choosing:false,grants:[],subscriptions:[{'id':'old','plan':'standard','status':'active','valid_until':'2099-01-01T00:00:00Z','price':{'amount_minor':70000,'currency':'KZT'},'renewal_price':{'plan':'standard','amount_minor':3500,'currency':'KZT','period':'days','duration_days':30,'catalog_version':9}}],config:{},onGo:(_,__){}))));
+  await t.scrollUntilVisible(find.text('Цена продления сейчас'),200,scrollable:find.byType(Scrollable).first);expect(find.text('35 ₸ / 30 дней'),findsOneWidget);expect(find.textContaining('700 ₸'),findsNothing);await t.pumpWidget(const SizedBox());
+ });
+
 }

@@ -87,6 +87,7 @@ jobs:
         run: |
           node scripts/verify-admin-mobile.cjs
           node scripts/verify-referrals-browser.cjs
+          node scripts/verify-client-presentation-browser.cjs
         env:
           JOBA_CHROMIUM_PATH: /usr/bin/google-chrome
       - name: Verify local automatic face tracking runtime

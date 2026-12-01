@@ -1,3 +1,4 @@
+import {publicClientPresentation,adminClientPresentation} from './client-presentation';
 import {canVoteForOwner,recordProfileView,eraseProfileViews} from './listing-reactions';
 import {supportSubjects} from './support-subject';
 import {removeAccountNow,purgeExpiredAccountArchives} from './immediate-account-deletion';
@@ -16,7 +17,7 @@ import {adminOperatorProfile,publishOwnerActivityCodes} from './public-operator'
 import {publicSitePage} from './public-site';
 import {communicationLanguages,defaultCommunicationLanguages} from './communication-languages';
 import {checkoutOffers,buyTestQuote} from './subscription-quotes';
-import {activatePeriods,presentSubscription,createPeriod,userPeriods,basePeriod} from './subscription-periods';
+import {activatePeriods,presentSubscription,presentSubscriptions,createPeriod,userPeriods,basePeriod} from './subscription-periods';
 import {notificationTitle} from './notification-catalog';
 import {notifyTransition,notificationTransitionKinds} from './notification-transitions';
 import {firebasePublicConfig, InvalidPushToken} from './firebase-push';
@@ -365,6 +366,7 @@ export class Marketplace {
       if(!this.vtb)fail(503,'PROVIDER_UNAVAILABLE','ВТБ пока не подключён');return this.vtb!.callback(String(q.payment_id??b.payment_id??''),String(q.token??b.token??''));
     }
     if(path==='/public/push-config'&&method==='GET')return firebasePublicConfig();
+    if(path==='/public/client-presentation'&&method==='GET')return publicClientPresentation(this.store,q.country??'KZ');
     if(path==='/public/config'&&method==='GET') {
       const billingControls=await paymentControls(this.store);
       const controls=await this.store.all('country_control');
@@ -512,6 +514,7 @@ export class Marketplace {
     if(path==='/admin/web-ads')return adminWebAds(this.store,a,method,b);
     if(path.startsWith('/me/web-ads'))return userWebAds(this.store,a,method,path,b);
     if(path==='/admin/payment-controls')return adminPaymentControls(this.store,a,method,b);
+    if(path==='/admin/client-presentation')return adminClientPresentation(this.store,a,method,b);
     if(path==='/admin/operator-profile')return adminOperatorProfile(this.store,a,method,b);
     if(path.startsWith('/admin/access/'))return staffAccess(this.store,a,method,path,b);
     if(a.user.staff_permissions?.length&&(path.startsWith('/orders')||path.startsWith('/me/contractor-profile')||path.startsWith('/me/portfolio-projects')||path==='/reviews'))fail(403,'FORBIDDEN','Для действий на бирже используйте отдельный пользовательский аккаунт');
@@ -1226,8 +1229,8 @@ export class Marketplace {
     if(path==='/billing/offers'&&method==='GET')return checkoutOffers(this.store,this.commerce,a.user,new Date(),q.bank_capability==='bcc-v1'?undefined:this.vtb?'vtb':undefined);
     if(['/billing/verify-purchase','/billing/restore'].includes(path)&&method==='POST'){return this.commerce.verify(a.id,a.country,String(b.provider),text(b,'transaction_reference',1,10000));}
     const purchaseCheck=path.match(/^\/me\/purchase-checks\/([^/]+)$/);if(purchaseCheck&&method==='GET'){const r=await this.object(purchaseCheck[1],a,'purchase_check',true);return {id:r.id,status:r.status,subscription_id:r.subscription_id??null};}
-    const ownSubscription=path.match(/^\/me\/subscriptions\/([^/]+)$/);if(ownSubscription&&method==='GET'){await activatePeriods(this.store,a.user);return presentSubscription(await this.object(ownSubscription[1],a,'subscription',true));}
-    if(path==='/me/subscriptions'&&method==='GET'){await activatePeriods(this.store,a.user);return {items:(await this.store.all('subscription',a.country)).filter(x=>x.owner===a.id).map(r=>presentSubscription(r))};}
+    const ownSubscription=path.match(/^\/me\/subscriptions\/([^/]+)$/);if(ownSubscription&&method==='GET'){await activatePeriods(this.store,a.user);return presentSubscriptions([await this.object(ownSubscription[1],a,'subscription',true)],await this.commerce.plans(a.country))[0];}
+    if(path==='/me/subscriptions'&&method==='GET'){await activatePeriods(this.store,a.user);return {items:presentSubscriptions((await this.store.all('subscription',a.country)).filter(x=>x.owner===a.id),await this.commerce.plans(a.country))};}
     if(path==='/billing/refundable-payments'&&method==='GET'){
       const limit=this.pageLimit(q),after=await this.cursor(q);
       const rows=await this.store.db.query<{data:RecordData}>("SELECT data FROM records WHERE kind='payment_transaction' AND ($1='ALL' OR country=$1) AND owner=$2 AND data->>'state'='active' AND data->>'operation' IN ('purchase','renewal') AND (CASE WHEN jsonb_typeof(data->'cash_amount_minor')='number' THEN (data->>'cash_amount_minor')::numeric ELSE 0 END>0 OR data->>'provider' IN ('vtb','bcc') AND data->>'environment'='sandbox' AND data->>'is_test'='true') AND ($3::uuid IS NULL OR id>$3) ORDER BY id LIMIT $4",[a.country,a.id,after??null,limit+1]);

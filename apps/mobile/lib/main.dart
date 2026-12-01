@@ -1,3 +1,4 @@
+import 'core/client_presentation.dart';
 import 'core/native_diagnostics.dart';
 import 'dart:ui';
 import 'package:firebase_core/firebase_core.dart';
@@ -42,10 +43,12 @@ class JobaApp extends StatefulWidget {
 
 class _JobaAppState extends State<JobaApp> {
   String locale = 'ru';
+  final presentation=ClientPresentation();
   final navigation = ValueNotifier<NavigationState?>(null);
   @override
   void dispose() {
     navigation.dispose();
+    presentation.dispose();
     super.dispose();
   }
 
@@ -71,7 +74,8 @@ class _JobaAppState extends State<JobaApp> {
                 if (kIsWeb && value != null)
                   WebPushPermissionPrompt(controller: JobaPush.instance)
               ]))),
-      home: Marketplace(
+      home: ClientPresentationScope(controller:presentation,child:Marketplace(
+          presentation:presentation,
           onNavigationChanged: (value) {
             if (mounted &&
                 !(value?.sameAs(navigation.value) ?? navigation.value == null))
@@ -82,5 +86,5 @@ class _JobaAppState extends State<JobaApp> {
           preferences: widget.preferences,
           onLocaleChanged: (value) {
             if (locale != value) setState(() => locale = value);
-          }));
+          })));
 }

@@ -1,3 +1,4 @@
+import '../core/client_presentation.dart';
 import 'profile_views.dart';
 import 'reviews_screen.dart';
 import 'profile_gallery_upload.dart';
@@ -171,13 +172,14 @@ int minor(String value) {
 
 class Marketplace extends StatefulWidget {
   final ValueChanged<NavigationState?>? onNavigationChanged;
+  final ClientPresentation? presentation;
   final CommerceGateway commerceGateway;
   final JobaApi? api;
   final ValueChanged<String>? onLocaleChanged;
   final RegionGateway? regions;
   final DevicePreferences? preferences;
   const Marketplace(
-      {this.onNavigationChanged,this.api, this.commerceGateway=const DisconnectedCommerceGateway(),
+      {this.presentation,this.onNavigationChanged,this.api, this.commerceGateway=const DisconnectedCommerceGateway(),
       this.onLocaleChanged,
       this.regions,
       this.preferences,
@@ -283,6 +285,8 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
   WebSocketChannel? channel;
   StreamSubscription? subscription;
   Timer? reconnect;
+  Timer? presentationTimer;
+  void refreshPresentation(){if(mounted&&!locked&&_api!=null)widget.presentation?.refresh(api,country);}
   LocalLock? lock;
   bool locked = false;
   bool localProtected = false;
@@ -301,6 +305,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
     _api?.addListener(sessionChanged);
     _api?.onAccessRequired=openRequiredAccess;
     initialize();
+    if(widget.presentation!=null)presentationTimer=Timer.periodic(const Duration(seconds:60),(_){if(!eventsSuspended&&!locked)refreshPresentation();});
   }
 
   Future<void> initialize() async {
@@ -332,7 +337,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
     } catch (e) {
       startupError = e;
     }
-    if (mounted) setState(() => starting = false);
+    if (mounted){refreshPresentation();setState(() => starting = false);}
   }
 
   void replaceApi(JobaApi next) {
@@ -360,6 +365,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
       if (replacement != null) replaceApi(replacement);
       setState(() {
         country = next;
+        Future.microtask(refreshPresentation);
         orderFormsScope=null;newOrderValues.clear();editedOrderValues.clear();draftOrderLocation=null;editedOrderLocations.clear();orderFormSubmitting=false;
         executorSetupRequested = false;
         authPhoneInitial = '';
@@ -548,7 +554,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if(state==AppLifecycleState.resumed)eventsSuspended=false;
+    if(state==AppLifecycleState.resumed){eventsSuspended=false;refreshPresentation();}
     if(state==AppLifecycleState.resumed&&externalActivityActive){pausedAt=null;if(!locked)connectEvents();return;}
     if (state == AppLifecycleState.resumed && _api?.authenticated == true) {
       if (pausedAt != null &&
@@ -586,6 +592,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
   @override
   void dispose() {
     saveDraftQuietly();
+    presentationTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     JobaPush.instance.detach();
     closeEvents();
@@ -597,6 +604,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
 
   void go(String next, [String? id]) {
     if (authNavigationBlocked) return;
+    refreshPresentation();
     if(route=='create')saveDraftQuietly();
     if (freeMobileRelease && mobilePaidRoutes.contains(next)) next = 'account';
     if(api.authenticated&&!locked&&RegExp(r'^[a-z][a-z0-9-]{0,63}$').hasMatch(next)){

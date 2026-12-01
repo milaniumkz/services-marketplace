@@ -24,3 +24,14 @@ export async function createPeriod(store:Store,user:RecordData,options:{plan:str
 export function presentSubscription(r:RecordData,now=new Date()){
  return {id:r.id,provider:r.provider,is_ad_supported:['yandex_web_ads','rewarded_ads'].includes(r.provider),product_id:r.product_id,plan:periodPlan(r),is_test:r.is_test===true,is_upgrade:r.is_upgrade===true,is_addon:periodPlan(r)==='top100',auto_renew:r.auto_renew,top100:periodPlan(r)==='premium'||periodPlan(r)==='top100',status:r.status==='scheduled'&&periodActive(r,now)?'active':r.status,valid_from:r.valid_from,valid_until:r.valid_until,price:r.price_snapshot?{offer_kind:r.price_snapshot.offer_kind,required_views:r.price_snapshot.required_views,amount_minor:r.price_snapshot.amount_minor,currency:r.price_snapshot.currency,period:r.price_snapshot.period,original_amount_minor:r.price_snapshot.original_amount_minor,discount_percent:r.price_snapshot.discount_percent}:null};
 }
+
+/** Separate today's display tariff from the immutable purchase snapshot.
+ * No bank calls, new quotes, charges or record updates during presentation. */
+export function presentSubscriptions(records:RecordData[],catalog:{items:any[];addons:any[];version:number},now=new Date()){
+ return records.map(r=>{
+  const presented=presentSubscription(r,now),plan=periodPlan(r);
+  const tariff=[...catalog.items,...catalog.addons].find(p=>p.code===plan);
+  const renewal=tariff&&Number.isSafeInteger(tariff.amount_minor)&&tariff.amount_minor>=0?{...tariff,plan,period:'days',catalog_version:catalog.version,source:'current_catalog'}:null;
+  return {...presented,purchase_price:presented.price,renewal_price:renewal,pricing_version:catalog.version};
+ });
+}

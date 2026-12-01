@@ -28,7 +28,7 @@ class _Vault implements SessionVault {
 
 void main() {
   testWidgets(
-      'five real local PIN failures erase local protection and open the full-login state without API calls',
+      'five real local PIN failures erase local protection and open the full-login state without private API calls',
       (tester) async {
     // Keep Flutter's mock platform channel moving while the real KDF isolate runs.
     Future<void> drive(Future<void> operation) async {
@@ -76,6 +76,7 @@ void main() {
     final vault = _Vault();
     final api = JobaApi('https://isolated.example', vault: vault,
         transport: MockClient((r) async {
+      if(r.url.path=='/api/v1/public/client-presentation'){expect(r.method,'GET');expect(r.headers['authorization'],isNull);return http.Response('{"data":{"schema_version":1,"country":"KZ","labels":{}}}',200);}
       requests++;
       return http.Response('{"data":{}}', 200);
     }));
@@ -176,6 +177,7 @@ void main() {
       var requests = 0;
       final api = JobaApi('https://isolated.example', vault: _Vault(),
           transport: MockClient((r) async {
+        if(r.url.path=='/api/v1/public/client-presentation'){expect(r.method,'GET');expect(r.headers['authorization'],isNull);return http.Response('{"data":{"schema_version":1,"country":"KZ","labels":{}}}',200);}
         requests++;
         return http.Response('{"data":{}}', 200);
       }));
