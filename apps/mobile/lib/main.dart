@@ -65,7 +65,7 @@ class _JobaAppState extends State<JobaApp> {
       title: 'JOBA',
       debugShowCheckedModeBanner: false,
       theme: jobaTheme(),
-      builder: (context, child) => ValueListenableBuilder<NavigationState?>(
+      builder: (context, child) => ClientPresentationScope(controller:presentation,child:ValueListenableBuilder<NavigationState?>(
           valueListenable: navigation,
           builder: (context, value, _) => NavigationFrame(
               navigation: value,
@@ -73,8 +73,8 @@ class _JobaAppState extends State<JobaApp> {
                 child!,
                 if (kIsWeb && value != null)
                   WebPushPermissionPrompt(controller: JobaPush.instance)
-              ]))),
-      home: ClientPresentationScope(controller:presentation,child:Marketplace(
+              ])))),
+      home: Marketplace(
           presentation:presentation,
           onNavigationChanged: (value) {
             if (mounted &&
@@ -86,5 +86,5 @@ class _JobaAppState extends State<JobaApp> {
           preferences: widget.preferences,
           onLocaleChanged: (value) {
             if (locale != value) setState(() => locale = value);
-          })));
+          }));
 }

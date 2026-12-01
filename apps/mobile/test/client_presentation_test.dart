@@ -6,10 +6,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:services_marketplace/core/api.dart';
+import 'package:services_marketplace/main.dart';
+import 'package:services_marketplace/screens/marketplace.dart';
 import 'package:services_marketplace/core/client_presentation.dart';
 import 'package:services_marketplace/core/l10n.dart';
 
 String banklessResponse(dynamic value)=>jsonEncode({'data':value});
+
+class _EmptyVault implements SessionVault {Future<String?> read()async=>null;Future<void> write(String value)async{}Future<void> clear()async{}}
 
 void main(){
  testWidgets('server label refreshes rendered UI; missing translation keeps built-in; reset restores built-in',(tester)async{
@@ -41,6 +45,13 @@ void main(){
   var now=DateTime.utc(2026,12,1),notifications=0,calls=0;
   final api=JobaApi('https://runtime.example',transport:MockClient((_)async{calls++;return http.Response(banklessResponse({'schema_version':1,'country':'KZ','labels':{'Мой доступ':{'ru':'Доступ'}}}),200,headers:{'content-type':'application/json; charset=utf-8'});}));
   final p=ClientPresentation(now:()=>now)..addListener(()=>notifications++);await p.refresh(api,'KZ');expect(notifications,1);now=now.add(const Duration(seconds:61));await p.refresh(api,'KZ');expect(calls,2);expect(notifications,1);p.dispose();api.dispose();
+ });
+ testWidgets('the actual app applies server labels to navigator dialogs as well as pages',(tester)async{
+  final api=JobaApi('https://runtime.example',vault:_EmptyVault(),transport:MockClient((r)async=>http.Response(banklessResponse({'schema_version':1,'country':'KZ','labels':{'Мой доступ':{'ru':'Серверный доступ'}}}),200,headers:{'content-type':'application/json; charset=utf-8'})));
+  await tester.pumpWidget(JobaApp(api:api));await tester.pumpAndSettle();
+  final context=tester.element(find.byType(Marketplace));
+  unawaited(showDialog<void>(context:context,builder:(_)=>const AlertDialog(content:UiText('Мой доступ'))));await tester.pumpAndSettle();expect(find.descendant(of:find.byType(AlertDialog),matching:find.text('Серверный доступ')),findsOneWidget);
+  Navigator.of(context).pop();await tester.pumpAndSettle();await tester.pumpWidget(const SizedBox());api.dispose();
  });
  test('late response from previous country cannot leak labels across regions',()async{
   final old=Completer<http.Response>();final api=JobaApi('https://runtime.example',transport:MockClient((r)async=>r.url.queryParameters['country']=='KZ'?old.future:http.Response(banklessResponse({'schema_version':1,'country':'RU','labels':{'Мой доступ':{'ru':'Россия'}}}),200,headers:{'content-type':'application/json; charset=utf-8'})));
