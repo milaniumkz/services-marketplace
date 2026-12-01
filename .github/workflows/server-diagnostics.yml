@@ -20,6 +20,10 @@ on:
         description: Ephemeral public DER key in base64 for encrypted crash export
         type: string
         default: ''
+      account_id:
+        description: Account UUID for encrypted pricing diagnostics; no phone in dispatch inputs
+        type: string
+        default: ''
       pricing_status:
         description: Read only the selected account pricing and checkout snapshots
         type: boolean
@@ -50,7 +54,7 @@ permissions:
   checks: write
 jobs:
   diagnose:
-    if: ${{ !inputs.stalled_source_commit && !inputs.deployment_status && !inputs.account_phone && !inputs.advertising_stats && !inputs.mobile_crashes && !inputs.vtb_status && !inputs.bcc_status && !inputs.bcc_request_trace }}
+    if: ${{ !inputs.stalled_source_commit && !inputs.deployment_status && !inputs.account_phone && !inputs.account_id && !inputs.pricing_status && !inputs.advertising_stats && !inputs.mobile_crashes && !inputs.vtb_status && !inputs.bcc_status && !inputs.bcc_request_trace }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -61,11 +65,13 @@ jobs:
           JOBA_DIAGNOSTIC_JOB: '116494604449'
 
   account:
-    if: ${{ inputs.stalled_source_commit != '' || inputs.deployment_status || inputs.account_phone != '' || inputs.advertising_stats || inputs.mobile_crashes || inputs.vtb_status || inputs.bcc_status || inputs.bcc_request_trace }}
+    if: ${{ inputs.stalled_source_commit != '' || inputs.deployment_status || inputs.account_phone != '' || inputs.account_id != '' || inputs.pricing_status || inputs.advertising_stats || inputs.mobile_crashes || inputs.vtb_status || inputs.bcc_status || inputs.bcc_request_trace }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Mask account lookup before logging step environments
+        run: python3 scripts/mask-diagnostic-inputs.py
       - name: Acquire protected deployment credential
         env:
           SSHPASS: ${{ secrets.JOBA_SSH_PASSWORD }}
@@ -78,6 +84,7 @@ jobs:
           JOBA_STALLED_SOURCE_COMMIT: ${{ inputs.stalled_source_commit }}
           JOBA_DEPLOYMENT_STATUS: ${{ inputs.deployment_status && '1' || '0' }}
           JOBA_LOOKUP_PHONE: ${{ inputs.account_phone }}
+          JOBA_LOOKUP_ACCOUNT: ${{ inputs.account_id }}
           JOBA_PRICING_STATUS: ${{ inputs.pricing_status && '1' || '0' }}
           JOBA_BCC_REQUEST_TRACE: ${{ inputs.bcc_request_trace && '1' || '0' }}
           JOBA_BCC_STATUS: ${{ inputs.bcc_status && '1' || '0' }}
@@ -119,15 +126,15 @@ jobs:
             "${joba_ssh[@]}" root@188.241.217.228 'python3 -' < scripts/diagnose-vtb.py > account-diagnosis.json
           elif test "$JOBA_AD_STATS" = '1'; then
             "${joba_ssh[@]}" root@188.241.217.228 'python3 -' < scripts/diagnose-advertising.py > account-diagnosis.json
+          elif test "$JOBA_PRICING_STATUS" = '1'; then
+            python3 -c 'import os,uuid;assert str(uuid.UUID(os.environ["JOBA_LOOKUP_ACCOUNT"]))==os.environ["JOBA_LOOKUP_ACCOUNT"]'
+            test -n "$JOBA_DIAGNOSTIC_PUBLIC_KEY"
+            "${joba_ssh[@]}" root@188.241.217.228 "python3 - '$JOBA_LOOKUP_ACCOUNT'" < scripts/diagnose-account-pricing.py > account-diagnosis.json
           else
             python3 -c 'import os,re;assert re.fullmatch(r"\+[0-9]{8,15}",os.environ["JOBA_LOOKUP_PHONE"])'
-            if test "$JOBA_PRICING_STATUS" = '1'; then
-              "${joba_ssh[@]}" root@188.241.217.228 "python3 - '$JOBA_LOOKUP_PHONE'" < scripts/diagnose-account-pricing.py > account-diagnosis.json
-            else
             "${joba_ssh[@]}" root@188.241.217.228 "python3 - '$JOBA_LOOKUP_PHONE'" < scripts/diagnose-login-account.py > account-diagnosis.json
-            fi
           fi
-          if test "$JOBA_MOBILE_CRASHES" = '1' || test "$JOBA_BCC_REQUEST_TRACE" = '1'; then
+          if test "$JOBA_MOBILE_CRASHES" = '1' || test "$JOBA_BCC_REQUEST_TRACE" = '1' || test "$JOBA_PRICING_STATUS" = '1'; then
             python3 scripts/encrypt-mobile-crash-export.py
           else
             python3 -m json.tool account-diagnosis.json

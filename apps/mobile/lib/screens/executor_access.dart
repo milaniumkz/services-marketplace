@@ -155,7 +155,7 @@ class _ExecutorAccessState extends State<ExecutorAccess> {
                 for (final r in subscriptions)
                   DataCard(r['plan']=='top100'?'Топ-100 отдельно':r['is_upgrade']==true?'Доплата до Премиума':r['plan'] == 'customer' ? 'Заказчик' : r['plan'] == 'premium' ? 'Премиум' : 'Стандарт',
                       translateTitle: true,
-                      subtitle: '${switch(r['status']){'active'=>'Действует','scheduled'=>'Ожидает начала','grace'=>'Льготный период','expired'=>'Завершена','revoked'=>'Отозвана','canceled_at_period_end'=>'До конца оплаченного срока',_=>'Не активна'}} · ${date(context, r)}'),
+                      subtitle: '${switch(r['status']){'active'=>'Действует','scheduled'=>'Ожидает начала','grace'=>'Льготный период','expired'=>'Завершена','revoked'=>'Отозвана','canceled_at_period_end'=>'До конца оплаченного срока',_=>'Не активна'}} · ${date(context, r)}${r['price'] is Map?' · ${localize(context, 'Цена при оформлении')}: ${money(context, Json.from(r['price']))}':''}'),
                 for (final r in grants)
                   DataCard(r['is_test']==true?'Тестовая подписка':sourceLabel(r),
                       translateTitle: true,
@@ -214,7 +214,10 @@ class _ExecutorAccessState extends State<ExecutorAccess> {
         .cast<Json>()
         .where((r) => r['product_type'] != 'boost')
         .toList();
-    final price = subscription?['price'] as Json?;
+    final plan=subscription?['plan'];
+    final renewalOffers=offers.where((o)=>o['plan']==plan&&!['upgrade','downgrade','addon'].contains(o['offer_kind'])).toList();
+    final currentPrices=(config['plans'] as List? ?? []).cast<Json>().where((p)=>p['code']==plan).toList();
+    final Json? price=renewalOffers.isNotEmpty?renewalOffers.first:currentPrices.isNotEmpty?{...currentPrices.first,'period':'days'}:null;
     if (choosing && config['paid_checkout_enabled'] == false) return ListView(padding: const EdgeInsets.all(20), children: [
       const UiHeading('Доступ к JOBA', 'Оплата через банк временно недоступна.'),
       if(widget.api!=null)WebRewardEntry(api:widget.api!,onSelect:(target)=>onGo('reward',target)),
@@ -402,7 +405,7 @@ class _ExecutorAccessState extends State<ExecutorAccess> {
             color: Colors.white,
             bold: true),
         const SizedBox(height: 8),
-        text(subscription==null?'Исполнитель · доступ не активен':'Исполнитель · '+(subscription['plan']=='premium'?'Премиум':'Стандарт'),
+        text(widget.customer?'Заказчик':subscription==null?'Исполнитель · доступ не активен':'Исполнитель · '+(subscription['plan']=='premium'?'Премиум':'Стандарт'),
             color: const Color(0xFFD5DFEE)),
         const Divider(height: 40, color: Color(0x26FFFFFF)),
         Row(children: [
@@ -410,22 +413,23 @@ class _ExecutorAccessState extends State<ExecutorAccess> {
               child: text(
                   subscription?['status'] == 'canceled_at_period_end'
                       ? 'Автопродление'
-                      : 'Следующее продление',
+                      : 'Цена продления сейчас',
                   color: Colors.white)),
-          text(
+          const SizedBox(width:12),
+          Flexible(child:text(
               subscription == null
                   ? 'Не оформлено'
                   : subscription['status'] == 'canceled_at_period_end'
                       ? 'Отключено'
-                      : '${money(context, price)} ${period(price)}',
+                      : price==null?localize(context,'Уточняется в разделе доступа'):'${money(context, price)} ${period(price)}',
               color: Colors.white,
-              bold: true)
+              bold: true))
         ]),
         const SizedBox(height: 8),
         text(
             subscription == null
                 ? 'Выберите подписку для своей роли.'
-                : subscription['is_ad_supported']==true?'Оплата завершёнными просмотрами рекламы.':'Условия подтверждены платёжным провайдером.',
+                : subscription['is_ad_supported']==true?'Оплата завершёнными просмотрами рекламы.':'Цена новой подписки берётся из текущих тарифов. Стоимость при оформлении указана в истории доступа.',
             size: 10,
             color: const Color(0xFFAEBFD9)),
       ], dark: true),
