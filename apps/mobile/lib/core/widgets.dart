@@ -16,7 +16,9 @@ import 'reference_picker.dart';
 class ApiView extends StatefulWidget {
   final Future<dynamic> Function() load;
   final Widget Function(BuildContext, dynamic, VoidCallback) builder;
-  const ApiView({required this.load, required this.builder, super.key});
+  final Widget? loading;
+  final Widget Function(Object,VoidCallback)? errorBuilder;
+  const ApiView({required this.load, required this.builder, this.loading, this.errorBuilder, super.key});
   @override
   State<ApiView> createState() => _ApiViewState();
 }
@@ -40,10 +42,10 @@ class _ApiViewState extends State<ApiView> {
       future: future,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done)
-          return const Center(child: CircularProgressIndicator());
+          return widget.loading ?? const Center(child: CircularProgressIndicator());
         if(snapshot.error is ApiException&&(snapshot.error as ApiException).accessRedirected)return const SizedBox.shrink();
         if (snapshot.hasError)
-          return Center(
+          return widget.errorBuilder?.call(snapshot.error!,reload) ?? Center(
               child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [

@@ -980,7 +980,15 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
         ].contains(route)) {
       return ApiView(
           key: ValueKey('specialist-access:$route:$revision'),
-          load: () => api.request('/me/entitlements'),
+          load: () => api.request('/me/entitlements').timeout(const Duration(seconds:20),onTimeout:()=>throw ApiException('TIMEOUT','Не удалось проверить подписку. Повторите попытку.')),
+          loading:page('Мои услуги',listBody([
+            const UiHeading('Мои услуги','Проверяем подписку. Это займёт немного времени.'),
+            const Center(child:CircularProgressIndicator()),
+          ])),
+          errorBuilder:(error,reload)=>page('Мои услуги',listBody([
+            const Notice('Не удалось проверить подписку. Проверьте соединение и повторите попытку.',error:true),
+            button('Повторить',reload),
+          ])),
           builder: (context, data, reload) {
             final now = api.clock.now.toUtc();
             final allowed = items(data).any((g) {
