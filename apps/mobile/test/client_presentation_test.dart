@@ -37,6 +37,11 @@ void main(){
   final api=JobaApi('https://runtime.example',transport:MockClient((_)async{calls++;if(offline)throw Exception('offline');return http.Response(banklessResponse({'schema_version':1,'country':'KZ','labels':{'Мой доступ':{'ru':'Доступ'}}}),200,headers:{'content-type':'application/json; charset=utf-8'});}));
   final p=ClientPresentation(now:()=>now);await p.refresh(api,'KZ');offline=true;now=now.add(const Duration(seconds:61));await p.refresh(api,'KZ');expect(p.label('Мой доступ','ru'),'Доступ');await p.refresh(api,'KZ');expect(calls,2);p.dispose();await p.refresh(api,'RU');expect(calls,2);api.dispose();
  });
+ test('unchanged background configuration never rebuilds an active screen',()async{
+  var now=DateTime.utc(2026,12,1),notifications=0,calls=0;
+  final api=JobaApi('https://runtime.example',transport:MockClient((_)async{calls++;return http.Response(banklessResponse({'schema_version':1,'country':'KZ','labels':{'Мой доступ':{'ru':'Доступ'}}}),200,headers:{'content-type':'application/json; charset=utf-8'});}));
+  final p=ClientPresentation(now:()=>now)..addListener(()=>notifications++);await p.refresh(api,'KZ');expect(notifications,1);now=now.add(const Duration(seconds:61));await p.refresh(api,'KZ');expect(calls,2);expect(notifications,1);p.dispose();api.dispose();
+ });
  test('late response from previous country cannot leak labels across regions',()async{
   final old=Completer<http.Response>();final api=JobaApi('https://runtime.example',transport:MockClient((r)async=>r.url.queryParameters['country']=='KZ'?old.future:http.Response(banklessResponse({'schema_version':1,'country':'RU','labels':{'Мой доступ':{'ru':'Россия'}}}),200,headers:{'content-type':'application/json; charset=utf-8'})));
   final p=ClientPresentation(),first=p.refresh(api,'KZ');await p.refresh(api,'RU');old.complete(http.Response(banklessResponse({'schema_version':1,'country':'KZ','labels':{'Мой доступ':{'ru':'Казахстан'}}}),200,headers:{'content-type':'application/json; charset=utf-8'}));await first;

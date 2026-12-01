@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'api.dart';
 
 /// Declarative text only: never routes, widgets, scripts or payment decisions.
@@ -16,7 +17,7 @@ class ClientPresentation extends ChangeNotifier {
   Future<void> refresh(JobaApi api,String country){
     if(_closed)return Future.value();
     final scope='${api.base}:$country';
-    if(_scope!=scope){_scope=scope;_epoch++;_next=null;_pending=null;_labels={};notifyListeners();}
+    if(_scope!=scope){_scope=scope;_epoch++;_next=null;_pending=null;final changed=_labels.isNotEmpty;_labels={};if(changed)notifyListeners();}
     if(_pending!=null)return _pending!;
     if(_next?.isAfter(_now())==true)return Future.value();
     final epoch=_epoch;
@@ -38,7 +39,8 @@ class ClientPresentation extends ChangeNotifier {
           }
           labels[entry.key as String]=translations;
         }
-        _labels=labels;_next=_now().add(const Duration(seconds:60));notifyListeners();
+        final changed=labels.length!=_labels.length||labels.entries.any((entry)=>!mapEquals(entry.value,_labels[entry.key]));
+        _labels=labels;_next=_now().add(const Duration(seconds:60));if(changed)notifyListeners();
       }catch(_){if(!_closed&&epoch==_epoch)_next=_now().add(const Duration(seconds:60));/* Keep the last valid copy or built-in labels. Never block navigation. */}
     }().whenComplete((){if(identical(_pending,pending))_pending=null;});
     _pending=pending;
