@@ -56,6 +56,34 @@ class JobaApi extends ChangeNotifier {
   Future<void> _vaultQueue = Future.value();
   int _generation = 0;
   final Map<String, Future<dynamic>> _pendingReads = {};
+  final Map<String, ({Future<dynamic> value,DateTime until})> _fastReads={};
+  static const _fastPaths={'/me/entitlements','/me/contractor-profile','/catalog/categories'};
+  void invalidateFastReads(){
+    _fastReads.clear();
+    _pendingReads.removeWhere((key,_)=>_fastPaths.any((path)=>key.endsWith(':${url(path)}')));
+  }
+  /// Session-only navigation snapshots. Ordinary request() calls remain fresh.
+  Future<dynamic> readFast(String path)async{
+    if(!_fastPaths.contains(path))return request(path);
+    final scope='$_generation:${session?['user']?['id']}:$accessToken:${url(path)}',now=clock.now.toUtc();
+    final cached=_fastReads[scope];if(cached!=null&&cached.until.isAfter(now))return cached.value;
+    final pending=request(path);
+    _fastReads[scope]=(value:pending,until:now.add(Duration(seconds:path=='/catalog/categories'?300:20)));
+    while(_fastReads.length>12)_fastReads.remove(_fastReads.keys.first);
+    try{
+      final data=await pending;
+      DateTime? grantExpiry;
+      if(path=='/me/entitlements'){
+        final active=data is Map&&(data['items'] as List? ?? []).any((g){final until=DateTime.tryParse(g['valid_until'] as String? ?? ''),from=DateTime.tryParse(g['valid_from'] as String? ?? '');final allowed=until!=null&&until.isAfter(clock.now.toUtc())&&(from==null||!from.isAfter(clock.now.toUtc()))&&g['role']!='customer'&&g['plan']!='customer'&&(g['capabilities'] as List? ?? []).contains('publish_profile')&&(g['balance'] is! num||g['balance']>0);if(allowed)grantExpiry=until;return allowed;});
+        if(!active&&identical(_fastReads[scope]?.value,pending))_fastReads.remove(scope);
+      }
+      var until=clock.now.toUtc().add(Duration(seconds:path=='/catalog/categories'?300:20));
+      if(grantExpiry!=null&&grantExpiry!.isBefore(until))until=grantExpiry!;
+      if(identical(_fastReads[scope]?.value,pending))_fastReads[scope]=(value:pending,until:until);
+      return data;
+    }catch(_){if(identical(_fastReads[scope]?.value,pending))_fastReads.remove(scope);rethrow;}
+  }
+
   final Map<String, String> _retryKeys = {};
   final Map<String, Json> _pendingUploads = {};
   bool _sessionExpired = false;
@@ -237,6 +265,7 @@ class JobaApi extends ChangeNotifier {
     _refreshing = null;
     session = null;
     _pendingReads.clear();
+    _fastReads.clear();
     _retryKeys.clear();
     _pendingUploads.clear();
     await _vaultOperation(() async {
@@ -281,9 +310,11 @@ class JobaApi extends ChangeNotifier {
       String? capability}) {
     final uri = url(path, query);
     if (method != 'GET') {
+      final invalidate=path!='/me/activity';
+      if(invalidate)invalidateFastReads();
       if (key != null || !authenticated)
         return _send(uri, method, body, key ?? uuid.v4(), authenticated,
-            capability: capability);
+            capability: capability).whenComplete((){if(invalidate)invalidateFastReads();});
       final scope = sha256
           .convert(utf8.encode(
               '${session?['user']?['id']}:$method:$uri:${jsonEncode(body)}'))
@@ -301,17 +332,17 @@ class JobaApi extends ChangeNotifier {
             error.status < 500 &&
             error.status != 429) _retryKeys.remove(scope);
         Error.throwWithStackTrace(error, stack);
-      });
+      }).whenComplete((){if(invalidate)invalidateFastReads();});
     }
     // Coalesce concurrent reads without retaining private responses on disk.
     final scope = '${capability ?? accessToken ?? "anonymous"}:$uri';
-    return _pendingReads.putIfAbsent(
-        scope,
-        () => _send(uri, method, body, null, authenticated,
-                    capability: capability)
-                .whenComplete(() {
-              _pendingReads.remove(scope);
-            }));
+    return _pendingReads.putIfAbsent(scope,(){
+      late Future<dynamic> pending;
+      pending=_send(uri,method,body,null,authenticated,capability:capability).whenComplete((){
+        if(identical(_pendingReads[scope],pending))_pendingReads.remove(scope);
+      });
+      return pending;
+    });
   }
 
   Future<dynamic> _send(
@@ -642,6 +673,8 @@ class JobaApi extends ChangeNotifier {
   @override
   void dispose() {
     disposed = true;
+    _fastReads.clear();
+    _pendingReads.clear();
     transport.close();
     super.dispose();
   }

@@ -9,6 +9,12 @@ Specialists have a persistent **Мои услуги** bottom navigation destinat
 
 Existing grants from supported subscriptions, rewarded access, administrative grants, and configured promotions retain their validity; no financial configuration or provider credentials are changed.
 
+## Navigation latency
+
+Service access, the owned profile and service categories load concurrently. The three navigation reads can reuse session-memory snapshots: profile/access for at most 20 seconds (access never beyond the supporting grant expiry), categories for five minutes. Denied access and errors are not retained. Business writes clear snapshots before and after the request, including uncertain outcomes; screen-activity telemetry does not discard useful navigation data. Ordinary API reads remain fresh, explicit profile refresh invalidates snapshots, and logout/disposal clear private snapshots. A delayed older read cannot overwrite a newer snapshot.
+
+Both the bottom tab and the profile menu use this same loading path. The server reads grants through a parameterized owner/country query instead of loading all regional grants. Publication and offers retain authoritative server checks.
+
 ## Presence
 
 The authenticated presence endpoint adds nullable `last_seen_at` from the user's persisted activity. It retains same-country, blocking, active-account, and staff privacy checks. Shared profile/order/chat status displays elapsed minutes/hours/days or yesterday for customers and specialists. Missing history remains unknown rather than a fabricated timestamp. UTC timestamps are compared as instants, independent of the device's timezone. Connected users remain online; a failed refresh does not retain a stale online claim.

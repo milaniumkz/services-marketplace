@@ -13,7 +13,7 @@ class HomeMarketplaceGate extends StatelessWidget {
  const HomeMarketplaceGate({required this.api,required this.executor,required this.content,required this.onAccess,required this.onVerification,super.key});
  Future<Json> load()async{
   if(freeMobileRelease)return {'access_required':false};
-  final grants=items(await api.request('/me/entitlements')),now=api.clock.now.toUtc();
+  final grants=items(await api.readFast('/me/entitlements')),now=api.clock.now.toUtc();
   final allowed=grants.any((g){
    final until=DateTime.tryParse(g['valid_until'] as String? ?? ''),from=DateTime.tryParse(g['valid_from'] as String? ?? '');
    if(until==null||!until.isAfter(now)||from!=null&&from.isAfter(now)||(g['balance'] is num&&g['balance']<=0))return false;

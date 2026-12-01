@@ -776,8 +776,8 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
           {Json query = const {}}) =>
       ApiView(
           key: ValueKey('$route:$objectId:$revision:$path'),
-          load: () => api.request(path, query: query),
-          builder: (c, data, reload) => render(data, reload));
+          load: () => path=='/me/contractor-profile'&&query.isEmpty?api.readFast(path):api.request(path, query: query),
+          builder: (c, data, reload) => render(data,(){if(path=='/me/contractor-profile')api.invalidateFastReads();reload();}));
   Widget orderCard(Json order) => Container(
       margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
@@ -980,7 +980,13 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
         ].contains(route)) {
       return ApiView(
           key: ValueKey('specialist-access:$route:$revision'),
-          load: () => api.request('/me/entitlements').timeout(const Duration(seconds:20),onTimeout:()=>throw ApiException('TIMEOUT','Не удалось проверить подписку. Повторите попытку.')),
+          load: () {
+            if(route=='services'){
+              for(final path in ['/me/contractor-profile','/catalog/categories']){
+                unawaited(api.readFast(path).then<void>((_) {},onError:(Object _,StackTrace __){}));
+              }
+            }
+            return api.readFast('/me/entitlements').timeout(const Duration(seconds:20),onTimeout:()=>throw ApiException('TIMEOUT','Не удалось проверить подписку. Повторите попытку.'));},
           loading:page('Мои услуги',listBody([
             const UiHeading('Мои услуги','Проверяем подписку. Это займёт немного времени.'),
             const Center(child:CircularProgressIndicator()),
@@ -3820,7 +3826,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
             Set<String>.from(savedDraft?['category_ids'] as List? ??
                 p?['category_ids'] as List? ?? []);
         return ApiView(
-            load: () => api.request('/catalog/categories'),
+            load: () => api.readFast('/catalog/categories'),
             builder: (c, data, refresh) => ActionForm(
                 button: 'Опубликовать',
                 initialValues: Map<String, String>.from(
