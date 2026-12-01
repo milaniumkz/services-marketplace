@@ -20,6 +20,10 @@ on:
         description: Ephemeral public DER key in base64 for encrypted crash export
         type: string
         default: ''
+      pricing_status:
+        description: Read only the selected account pricing and checkout snapshots
+        type: boolean
+        default: false
       mobile_crashes:
         description: Read recent mobile crash reports and stack traces
         type: boolean
@@ -74,6 +78,7 @@ jobs:
           JOBA_STALLED_SOURCE_COMMIT: ${{ inputs.stalled_source_commit }}
           JOBA_DEPLOYMENT_STATUS: ${{ inputs.deployment_status && '1' || '0' }}
           JOBA_LOOKUP_PHONE: ${{ inputs.account_phone }}
+          JOBA_PRICING_STATUS: ${{ inputs.pricing_status && '1' || '0' }}
           JOBA_BCC_REQUEST_TRACE: ${{ inputs.bcc_request_trace && '1' || '0' }}
           JOBA_BCC_STATUS: ${{ inputs.bcc_status && '1' || '0' }}
           JOBA_VTB_STATUS: ${{ inputs.vtb_status && '1' || '0' }}
@@ -116,7 +121,11 @@ jobs:
             "${joba_ssh[@]}" root@188.241.217.228 'python3 -' < scripts/diagnose-advertising.py > account-diagnosis.json
           else
             python3 -c 'import os,re;assert re.fullmatch(r"\+[0-9]{8,15}",os.environ["JOBA_LOOKUP_PHONE"])'
+            if test "$JOBA_PRICING_STATUS" = '1'; then
+              "${joba_ssh[@]}" root@188.241.217.228 "python3 - '$JOBA_LOOKUP_PHONE'" < scripts/diagnose-account-pricing.py > account-diagnosis.json
+            else
             "${joba_ssh[@]}" root@188.241.217.228 "python3 - '$JOBA_LOOKUP_PHONE'" < scripts/diagnose-login-account.py > account-diagnosis.json
+            fi
           fi
           if test "$JOBA_MOBILE_CRASHES" = '1' || test "$JOBA_BCC_REQUEST_TRACE" = '1'; then
             python3 scripts/encrypt-mobile-crash-export.py
