@@ -12,6 +12,14 @@ export function expiryNoticeType(expired:RecordData,periods:RecordData[],grants:
  if(same.some(basePeriod)||access.some(g=>g.capabilities?.some((cap:string)=>role(expired)==='customer'?cap==='publish_order':['search_full','send_offer'].includes(cap))))return null;
  return 'subscription.expired';
 }
+export function expiryNoticeTitle(period:RecordData,type:string){
+ if(type==='subscription.top100_expired')return notificationTitle(type);
+ return periodPlan(period)==='customer'?'Срок подписки заказчика закончился':periodPlan(period)==='premium'?'Срок подписки Премиум специалиста закончился':'Срок подписки специалиста закончился';
+}
+export async function currentExpiryPushTitle(store:Store,entry:RecordData,type:string){
+ if(!['subscription.expired','subscription.top100_expired'].includes(type))return notificationTitle(type);
+ const source=await store.read(entry.target_id);return source?.kind==='subscription'&&source.owner===entry.recipient_id&&source.country===entry.country?expiryNoticeTitle(source,type):notificationTitle(type);
+}
 async function coverage(store:Store,owner:string,country:string){
  const rows=(await store.db.query<{data:RecordData}>("SELECT data FROM records WHERE country=$1 AND owner=$2 AND kind IN ('subscription','grant')",[country,owner])).rows.map(r=>r.data);
  return {periods:rows.filter(r=>r.kind==='subscription'),grants:rows.filter(r=>r.kind==='grant')};
@@ -33,6 +41,7 @@ export async function presentExpiryNotices(store:Store,items:RecordData[],owner:
   const source=byId.get(n.target_id);if(!source)return n;
   const type=expiryNoticeType(source,periods,grants,now);
   if(type===null)return {...n,read:true,superseded:true,title:'Завершился предыдущий период доступа',body:'Это уведомление относится к предыдущему периоду. Актуальный доступ указан в разделе «Мой доступ».'};
-  return {...n,type,title:notificationTitle(type)};
+  const otherRoleActive=periods.some(p=>role(p)!==role(source)&&basePeriod(p)&&periodActive(p,now));
+  return {...n,type,title:expiryNoticeTitle(source,type),...(otherRoleActive?{body:'Подписка для другой роли продолжает действовать. Актуальный доступ указан в разделе «Мой доступ».'}:{})};
  });
 }

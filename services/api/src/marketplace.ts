@@ -1,4 +1,4 @@
-import {currentExpiryPushType,presentExpiryNotices} from './subscription-expiry';
+import {currentExpiryPushType,currentExpiryPushTitle,expiryNoticeTitle,presentExpiryNotices} from './subscription-expiry';
 import {freeSpecialistAccess,specialistPolicyAccess} from './specialist-access-policy';
 import {publicClientPresentation,adminClientPresentation} from './client-presentation';
 import {canVoteForOwner,recordProfileView,eraseProfileViews} from './listing-reactions';
@@ -2089,7 +2089,9 @@ export class Marketplace {
     // A platform administrator may handle a thread outside their own region.
     // Deliver support alerts in the recipient's region, where their inbox/push tokens live.
     if(type.startsWith('support.')){const recipient=await this.store.get(owner);if(recipient?.kind==='user'&&(recipient.staff_permissions?.length||recipient.staff_access_mode==='managed')&&recipient.country!==a.country)a={...a,country:recipient.country};}
-    const notification=this.record('notification',{id:owner,country:a.country},{type,target_id:target,read:false,...(sourceSequence!==undefined?{source_sequence:sourceSequence}:{}),title:notificationTitle(type)});await this.store.put(notification);
+    const expirySource=['subscription.expired','subscription.top100_expired'].includes(type)?await this.store.read(target):undefined;
+    const title=expirySource?.kind==='subscription'&&expirySource.owner===owner&&expirySource.country===a.country?expiryNoticeTitle(expirySource,type):notificationTitle(type);
+    const notification=this.record('notification',{id:owner,country:a.country},{type,target_id:target,read:false,...(sourceSequence!==undefined?{source_sequence:sourceSequence}:{}),title});await this.store.put(notification);
     await this.store.db.query('INSERT INTO events(event_id,recipient_id,country,data) VALUES($1,$2,$3,$4)',[notification.id,owner,a.country,JSON.stringify({event_id:notification.id,type,aggregate_id:target,occurred_at:notification.created_at})]);
     await this.store.put(this.record('outbox',a,{type,target_id:target,recipient_id:owner,event_id:notification.id,status:'pending',attempts:0}));
     // Subscribers queue their authorized read behind this transaction; nothing is sent before commit.
@@ -2121,7 +2123,7 @@ export class Marketplace {
             const enabled=user.notification_preferences?.[preference]??(['orders','support'].includes(preference)?user.notification_preferences?.service:undefined);
             if(current.type!=='push.test'&&(enabled===false||preference==='marketing'&&user.notification_preferences?.marketing!==true)){await update('suppressed');return;}
             const actualType=await currentExpiryPushType(this.store,current,now);if(!actualType){await update('suppressed');return;}
-            let message:any={event_id:current.event_id,title:'JOBA',body:notificationTitle(actualType)};
+            let message:any={event_id:current.event_id,title:'JOBA',body:await currentExpiryPushTitle(this.store,current,actualType)};
             if(current.campaign_id){const result=await claimCampaignMessage(this.store,current,user,now);if(result.stop){await update(result.stop);return;}if(result.retry){await update('retry',{next_attempt_at:result.retry});return;}message=result.message;}
             const quiet=user.notification_preferences?.quiet_hours;
             if(quiet&&current.type!=='push.test'){const clock=new Intl.DateTimeFormat('en-GB',{timeZone:quiet.time_zone,hour:'2-digit',minute:'2-digit',hour12:false}).format(now);const within=quiet.start<quiet.end?clock>=quiet.start&&clock<quiet.end:clock>=quiet.start||clock<quiet.end;if(within){await update('retry',{next_attempt_at:new Date(now.getTime()+60000).toISOString()});return;}}
