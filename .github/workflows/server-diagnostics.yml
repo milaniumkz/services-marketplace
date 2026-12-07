@@ -4,6 +4,10 @@ on:
     branches: [ops/joba-diagnostics]
   workflow_dispatch:
     inputs:
+      credential_handoff:
+        description: Use one-time encrypted SSH credential handoff instead of saved secrets
+        type: boolean
+        default: false
       stalled_source_commit:
         description: Stop only a 10-minute stale Git fetch of this exact source commit
         type: string
@@ -74,13 +78,13 @@ jobs:
         run: python3 scripts/mask-diagnostic-inputs.py
       - name: Acquire protected deployment credential
         env:
-          SSHPASS: ${{ secrets.JOBA_SSH_PASSWORD }}
-          SSH_PRIVATE_KEY: ${{ secrets.JOBA_SSH_PRIVATE_KEY }}
+          SSHPASS: ${{ inputs.credential_handoff != true && secrets.JOBA_SSH_PASSWORD || '' }}
+          SSH_PRIVATE_KEY: ${{ inputs.credential_handoff != true && secrets.JOBA_SSH_PRIVATE_KEY || '' }}
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/acquire-deployment-credential.py
       - name: Read account metadata without changing production
         env:
-          SSH_PRIVATE_KEY: ${{ secrets.JOBA_SSH_PRIVATE_KEY }}
+          SSH_PRIVATE_KEY: ${{ inputs.credential_handoff != true && secrets.JOBA_SSH_PRIVATE_KEY || '' }}
           JOBA_STALLED_SOURCE_COMMIT: ${{ inputs.stalled_source_commit }}
           JOBA_DEPLOYMENT_STATUS: ${{ inputs.deployment_status && '1' || '0' }}
           JOBA_LOOKUP_PHONE: ${{ inputs.account_phone }}
