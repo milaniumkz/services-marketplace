@@ -4,7 +4,7 @@ test('owner toggles BCC, VTB and rewarded subscriptions independently, globally,
  const api=new Marketplace(new Store('memory://'));await api.initialize();try{
  const password='Isolated payment controls password!',boss=await api.handle('POST','/auth/register',{country:'KZ',phone:'+77000002501',password});await api.store.put({...await api.store.get(boss.user.id),staff_permissions:['platform_owner']});const owner=await api.handle('POST','/auth/staff-login',{country:'KZ',phone:boss.user.phone,password}),customer=await api.handle('POST','/auth/register',{country:'BY',phone:'+375291235501',password});
  const call=(u,m,p,b={},q={})=>api.handle(m,p,b,'Bearer '+u.access_token,randomUUID(),q);
- const get=()=>call(owner,'GET','/admin/payment-controls');assert.deepEqual(await get(),{bcc_enabled:true,vtb_enabled:true,rewarded_enabled:true,version:0});
+ const get=()=>call(owner,'GET','/admin/payment-controls');assert.deepEqual(await get(),{bcc_enabled:true,vtb_enabled:true,rewarded_enabled:true,specialist_subscription_required:true,version:0});
  await assert.rejects(()=>call(customer,'PUT','/admin/payment-controls',{bcc_enabled:false,expected_version:0}),e=>e.getStatus()===403);
  await call(owner,'PUT','/admin/web-ads',{expected_version:0,enabled:true,rewarded_enabled:true,banner_id:'R-A-20302217-1',mobile_rewarded_id:'R-A-20302217-2',desktop_rewarded_id:'R-A-20302217-3',reward_kind:'subscription',reward_days:30,customer_views:5,standard_views:5,top100_views:5,daily_cap:30,cooldown_seconds:0});
  const configBefore=await call(owner,'GET','/admin/web-ads');

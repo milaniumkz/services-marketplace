@@ -1,3 +1,4 @@
+import {subscriptionExpiryType} from './subscription-expiry';
 import type {RecordData,Store} from './store';
 export const notificationTransitionKinds=new Set(['order','invite','offer','review','contractor','portfolio','subscription','refund_request','referral_reward','boost','support','cancel_request','amendment']);
 export type Notify=(owner:string,country:string,type:string,target:string)=>Promise<void>;
@@ -28,7 +29,7 @@ export async function notifyTransition(store:Store,before:RecordData|undefined,a
   if(['pending_review','pending_moderation'].includes(previous)&&['published','paused','rejected'].includes(current))await send(after.owner,after.kind+'.'+(current==='rejected'?'rejected':'approved'));
  }
  if(after.kind==='subscription'&&before&&!changed&&after.status==='active'&&Date.parse(after.valid_until)>Date.parse(before.valid_until))await send(after.owner,'subscription.renewed');
- if(after.kind==='subscription'&&changed)await send(after.owner,'subscription.'+(['active','expired','revoked'].includes(after.status)?after.status:'updated'));
+ if(after.kind==='subscription'&&changed){const type=after.status==='expired'?await subscriptionExpiryType(store,after):'subscription.'+(['active','revoked'].includes(after.status)?after.status:'updated');if(type)await send(after.owner,type);}
  if(after.kind==='refund_request'&&changed&&['confirmed','failed','rejected'].includes(after.status))await send(after.owner,'refund.'+after.status);
  if(after.kind==='referral_reward'&&changed&&['available','redeemed','expired'].includes(after.status))await send(after.owner,'referral.'+after.status);
  if(after.kind==='boost'&&changed&&['active','expired','paused','revoked'].includes(after.status))await send(after.owner,'boost.'+after.status);

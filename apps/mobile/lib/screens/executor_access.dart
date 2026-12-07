@@ -34,7 +34,7 @@ class ExecutorAccess extends StatefulWidget {
 class _ExecutorAccessState extends State<ExecutorAccess> {
   Timer? _ticker;
   bool get choosing => widget.choosing;
-  List<Json> get grants => widget.grants.where((r)=>widget.customer ? (r['capabilities'] as List? ?? []).contains('view_contractors') : r['role']!='customer' && r['plan']!='customer').toList();
+  List<Json> get grants => widget.grants.where((r)=>r['is_policy_access']!=true).where((r)=>widget.customer ? (r['capabilities'] as List? ?? []).contains('view_contractors') : r['role']!='customer' && r['plan']!='customer').toList();
   List<Json> get subscriptions => widget.subscriptions.where((r)=>(r['plan']=='customer')==widget.customer).toList();
   Json get config => widget.config;
   void onGo(String route, String? id) => widget.onGo(route, id);

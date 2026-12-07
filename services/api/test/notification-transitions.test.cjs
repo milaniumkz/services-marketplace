@@ -32,8 +32,8 @@ test('time-based invitation, subscription and bonus expiry emits once and leaves
  await s.put(invite);await s.put(subscription);await s.put(live);await s.put(reward);
  const base=(await s.all('notification')).length;
  await a.maintenance(now);await a.maintenance(now);
- const notices=(await s.all('notification')).slice();assert.equal(notices.length-base,4);
- for(const type of ['invite.expired','subscription.expired','referral.expired'])assert.equal(notices.filter(n=>n.type===type).length,type==='invite.expired'?2:1);
+ const notices=(await s.all('notification')).slice();assert.equal(notices.length-base,3);
+ for(const type of ['invite.expired','subscription.expired','referral.expired'])assert.equal(notices.filter(n=>n.type===type).length,type==='invite.expired'?2:type==='subscription.expired'?0:1);
  assert.equal((await s.get(live.id)).status,'grace');assert.equal((await s.get(subscription.id)).status,'expired');
  }finally{await s.close();}
 });

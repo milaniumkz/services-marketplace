@@ -61,6 +61,17 @@ async function main(){
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
   await page.waitForSelector('#staff-logout');assert.equal(await page.locator('.account b').textContent(),'Изолированный сотрудник');
   await page.locator('#dashboard-period').waitFor();
+  if(process.env.JOBA_ADMIN_SPECIALIST_GATE_ONLY){
+    const owner=await marketplace.store.get(id);await marketplace.store.put({...owner,staff_permissions:[...owner.staff_permissions,'platform_owner'],version:owner.version+1});
+    const person=await marketplace.store.get(professional.user.id);await marketplace.store.put({...person,roles:['customer','executor'],active_role:'executor',version:person.version+1});
+    await page.goto(frontend+'/#monetization');const control=page.getByRole('switch',{name:'Требовать подписку у специалистов',exact:true});await control.waitFor();assert.equal(await control.getAttribute('aria-checked'),'true');
+    const before=await marketplace.store.all('payment_controls','KZ'),ads=JSON.stringify(await marketplace.store.all('web_ad_config'));
+    await control.click();await page.waitForFunction(()=>document.querySelector('[data-payment-control=specialist_subscription_required]')?.getAttribute('aria-checked')==='false');
+    const free=await ownerCommand('GET','/me/entitlements'),policy=free.items.find(g=>g.is_policy_access);assert.ok(policy);assert.deepEqual(policy.capabilities,['publish_profile','search_full','send_offer']);assert.equal(policy.capabilities.includes('top100'),false);
+    const stored=await marketplace.store.all('payment_controls','KZ');for(const field of ['bcc_enabled','vtb_enabled','rewarded_enabled'])assert.equal(stored[0][field],before[0]?.[field]);assert.equal(JSON.stringify(await marketplace.store.all('web_ad_config')),ads);
+    await control.click();await page.waitForFunction(()=>document.querySelector('[data-payment-control=specialist_subscription_required]')?.getAttribute('aria-checked')==='true');assert.equal((await ownerCommand('GET','/me/entitlements')).items.some(g=>g.is_policy_access),false);
+    await page.setViewportSize({width:393,height:852});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));console.log('Specialist subscription requirement toggle passed with real isolated admin/API, reversible policy access and unchanged billing/ads.');return;
+  }
   await page.locator('#subscription-acquisitions').getByRole('heading',{name:'Получение подписок',exact:true}).waitFor();
   assert.equal(await page.locator('#subscription-acquisitions').getByRole('columnheader',{name:'Оплачено · период',exact:true}).count(),2);
   await page.locator('[data-subscription-category=top100]').getByRole('heading',{name:'Топ-100 отдельно',exact:true}).waitFor();

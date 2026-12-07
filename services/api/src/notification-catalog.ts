@@ -12,6 +12,7 @@ export const notificationTitles:Record<string,string>={
  'review.published':'Вам оставили новый отзыв',
  'verification.updated':'Обновлён результат проверки личности','verification.expired':'Подтверждение личности отозвано',
  'contractor.approved':'Ваши услуги одобрены','contractor.rejected':'Ваши услуги требуют исправлений','portfolio.approved':'Проект портфолио одобрен','portfolio.rejected':'Проект портфолио требует исправлений',
+ 'subscription.top100_expired':'Срок доступа к Топ-100 закончился',
  'subscription.renewed':'Подписка продлена',
  'subscription.active':'Подписка активирована','subscription.expired':'Срок подписки закончился','subscription.revoked':'Доступ по подписке прекращён','subscription.updated':'Изменился статус подписки',
  'refund.confirmed':'Возврат оплаты подтверждён','refund.failed':'Не удалось выполнить возврат','refund.rejected':'Заявка на возврат отклонена',

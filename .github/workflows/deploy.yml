@@ -88,6 +88,7 @@ jobs:
           node scripts/verify-admin-mobile.cjs
           node scripts/verify-referrals-browser.cjs
           node scripts/verify-client-presentation-browser.cjs
+          JOBA_ADMIN_SPECIALIST_GATE_ONLY=1 node scripts/verify-admin-browser.cjs
         env:
           JOBA_CHROMIUM_PATH: /usr/bin/google-chrome
       - name: Verify local automatic face tracking runtime
