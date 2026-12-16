@@ -35,7 +35,7 @@ export async function reviewWorkspace({key,api,esc,card,note,namedField,sections
     note('Данные аккаунта недоступны или уже удалены.')):'';
   const historyCard=section==='verification'?card('История проверок пользователя',record.history?.length?record.history.map(v=>`<div class="event"><b>${esc(verificationStatus(v.status))}${v.id===record.id?' · текущая заявка':''}</b><p>${esc(when(v.created_at))} · ${esc(v.document_type==='id_card'?'Удостоверение личности':v.document_type==='passport'?'Паспорт':v.document_type)}</p>${v.decided_at?`<p>Решение: ${esc(when(v.decided_at))}</p>`:''}${v.reason?`<p>${esc(v.reason)}</p>`:''}${v.reviewer_id?`<small>Сотрудник: ${esc(v.reviewer_id)}</small>`:''}${v.id!==record.id?`<p><a href="#record-live/verification/${encodeURIComponent(v.id)}">Открыть заявку</a></p>`:''}</div>`).join('')+note('Показаны последние '+record.history_limit+' заявок.'):note('Предыдущих заявок нет.')):'';
   let controls='';
-  if(section==='users')controls=card('Доступ к персональным данным',`<form id="sensitive-read" class="stack" data-staff-read><button class="primary"${gate('sensitive.phone')}>Показать телефон</button><p id="sensitive-result" role="status"></p></form>`);
+  if(section==='users')controls=card('Профиль',row('Активная роль',({customer:'Заказчик',executor:'Исполнитель'})[record.active_role]||record.active_role)+row('Язык интерфейса',record.locale)+row('Языки',(record.languages||[]).join(', '))+row('Дата регистрации',when(record.created_at)));
   if(section==='users'&&record.status==='active'&&!record.staff_permissions?.length&&allowed('POST /admin/users/{id}/activate-subscription'))controls+=card('Подписка на 30 дней',`<form id="activate-subscription" class="stack"><p>Бесплатная подписка для текущей роли пользователя. Для исполнителя — Стандарт. Если подписка уже действует, 30 дней добавятся после неё. Повторное нажатие не выдаёт второй бесплатный период.</p><button class="primary">Активировать подписку на 30 дней</button><p role="status"></p></form>`);
   if(section==='users'&&!record.staff_permissions?.length&&record.status!=='deleted'&&['block','unblock','delete'].some(action=>allowed('POST /admin/users/{id}/'+action)))controls+=card('Управление аккаунтом',`<form id="account-action" class="stack"><div class="actions">${[['block','Заблокировать'],['unblock','Разблокировать'],['delete','Удалить аккаунт']].filter(([action])=>allowed('POST /admin/users/{id}/'+action)).map(([action,label])=>`<button class="${action==='delete'?'danger':'primary'}" name="action" value="${action}" type="submit">${label}</button>`).join('')}</div><p role="status"></p></form>`);
   if(section==='orders'&&allowed('DELETE /admin/orders/{id}'))controls+=card('Управление заказом','<form id="order-delete"><button class="danger">Удалить заказ</button></form>');
@@ -101,9 +101,9 @@ export async function reviewWorkspace({key,api,esc,card,note,namedField,sections
     wire('#sensitive-read',async()=>{
       const reason='Просмотр данных в карточке '+record.id;
       const result=document.querySelector('#sensitive-result');
-      const data=await api(base+'?'+new URLSearchParams({reason,...(section==='users'?{include_phone:'true'}:{include_documents:'true'})}));
+      const data=await api(base+'?'+new URLSearchParams({reason,include_documents:'true'}));
       result.replaceChildren();
-      if(section==='users'){result.textContent=data.phone?'Телефон: '+data.phone:'Телефон не указан в аккаунте';return;}
+
       if(!data.document_refs?.length){result.textContent='Документы отсутствуют';return;}
       await Promise.all(data.document_refs.map(async(uploadId,index)=>{
         const figure=document.createElement('figure');figure.className='verification-photo';
@@ -126,7 +126,7 @@ export async function reviewWorkspace({key,api,esc,card,note,namedField,sections
         retry.onclick=load;await load();
       }));
     });
-    if(section==='users'&&allowed('sensitive.phone'))document.getElementById('sensitive-read')?.requestSubmit();
+
     if(section==='verification'&&!record.retention_minimized_at){
       const form=document.getElementById('sensitive-read');
       if(form&&allowed('sensitive.identity')){

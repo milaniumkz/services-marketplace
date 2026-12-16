@@ -19,13 +19,13 @@ export function wireLiveShell({api,esc,card,onRefresh}){
    body.innerHTML='<p role="status">Загрузка…</p>';
    try{
     const scope=await api('/admin/search');if(!dialog.isConnected)return;
-    body.innerHTML=`<form id="staff-global-search" class="stack"><label for="staff-search-query">Имя, название или ID</label><input id="staff-search-query" name="q" minlength="2" maxlength="120" required autocomplete="off"><label for="staff-search-kind">Тип записи</label><select id="staff-search-kind" name="kind"><option value="">Все доступные</option>${scope.kinds.map(kind=>`<option value="${esc(kind)}">${esc(labels[kind])}</option>`).join('')}</select><button class="primary">Найти</button><div id="staff-search-results" role="status"></div></form>`;
+    body.innerHTML=`<form id="staff-global-search" class="stack"><label for="staff-search-query">Имя, телефон, город, название или ID</label><input id="staff-search-query" name="q" minlength="2" maxlength="120" required autocomplete="off"><label for="staff-search-kind">Тип записи</label><select id="staff-search-kind" name="kind"><option value="">Все доступные</option>${scope.kinds.map(kind=>`<option value="${esc(kind)}">${esc(labels[kind])}</option>`).join('')}</select><button class="primary">Найти</button><div id="staff-search-results" role="status"></div></form>`;
     body.querySelector('input').focus();let generation=0;
     body.querySelector('form').onsubmit=async event=>{event.preventDefault();const run=++generation,form=event.currentTarget,results=form.querySelector('#staff-search-results');
       form.querySelector('button').disabled=true;
       try{const values=Object.fromEntries(new FormData(form));if(!values.kind)delete values.kind;
        const data=await api('/admin/search?'+new URLSearchParams(values));if(!dialog.isConnected||run!==generation)return;
-       results.innerHTML=data.items.length?data.items.map(item=>`<div class="event"><a href="#${links[item.kind]}/${item.id}"><b>${esc(item.title)}</b></a><p>${esc(({KZ:'Казахстан',BY:'Беларусь',RU:'Россия',KG:'Кыргызстан'})[item.country]||item.country)} · ${esc(labels[item.kind])} · ${esc(item.id)}</p></div>`).join(''):'Нет результатов';
+       results.innerHTML=data.items.length?data.items.map(item=>`<div class="event"><a href="#${links[item.kind]}/${item.id}"><b>${esc(item.title||item.phone||item.id)}</b></a><p>${esc(({KZ:'Казахстан',BY:'Беларусь',RU:'Россия',KG:'Кыргызстан'})[item.country]||item.country)} · ${esc([item.city,item.phone,labels[item.kind]].filter(Boolean).join(' · '))} · ${esc(item.id)}</p></div>`).join(''):'Нет результатов';
       }catch(error){if(dialog.isConnected)results.textContent=error.message;}
       finally{if(dialog.isConnected)form.querySelector('button').disabled=false;}
     };

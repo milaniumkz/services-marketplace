@@ -1,3 +1,4 @@
+import {adminUserSearch} from './admin-user-search';
 import {currentExpiryPushType,currentExpiryPushTitle,expiryNoticeTitle,presentExpiryNotices} from './subscription-expiry';
 import {freeSpecialistAccess,specialistPolicyAccess} from './specialist-access-policy';
 import {publicClientPresentation,adminClientPresentation} from './client-presentation';
@@ -115,6 +116,7 @@ const password = (b: any, name: string,min=6) => {
   const v=b?.[name];if(typeof v!=='string'||v.length<min||v.length>128)fail(400,'VALIDATION_ERROR',`Пароль должен содержать от ${min} до 128 символов`,{min_length:min,max_length:128});
   return v;
 };
+const canReadPhone=(u:RecordData)=>u.staff_access_mode==='managed'?u.staff_grants?.includes('sensitive.phone')===true:u.staff_permissions?.some((p:string)=>['administrator','phone_view'].includes(p))===true;
 const safeUser = (u: RecordData) => ({id:u.id,display_name:u.display_name,city:u.city,country:u.country,roles:u.roles,locale:u.locale,languages:u.languages??[u.locale??'ru'],active_role:u.active_role??'customer',avatar_id:u.avatar_id,verification:u.verification,created_at:u.created_at});
 type Actor = { id: string; country: string; family: string; user: RecordData; mfa: boolean };
 export class Marketplace {
@@ -1348,13 +1350,16 @@ export class Marketplace {
         if(q.kind&&!allowed.includes(q.kind))fail(403,'FORBIDDEN','Тип записи недоступен этой роли');
         if(query.length<2)return {items:[],kinds:allowed};
         const pattern='%'+query.replace(/[\\%_]/g,'\\$&')+'%';
+        const args:any[]=[a.country,q.kind?[q.kind]:allowed,pattern];
+        const phoneAccess=canReadPhone(a.user);
+        const users=adminUserSearch(query,phoneAccess,value=>'$'+args.push(value));
         const rows=(await db.query<{data:RecordData}>(`SELECT data FROM records WHERE ($1='ALL' OR country=$1) AND kind=ANY($2::text[])
           AND (kind<>'order' OR COALESCE(data->>'status','')<>'deleted')
           AND (kind<>'user' OR (COALESCE(jsonb_array_length(data->'staff_permissions'),0)=0 AND COALESCE(data->>'status','')<>'deleted'))
-          AND (id::text ILIKE $3 OR data->>'display_name' ILIKE $3 OR data->>'title' ILIKE $3 OR data->>'subject' ILIKE $3 OR data->>'reason_code' ILIKE $3)
-          ORDER BY id LIMIT 20`,[a.country,q.kind?[q.kind]:allowed,pattern])).rows;
+          AND ((kind='user' AND ${users}) OR (kind<>'user' AND (id::text ILIKE $3 OR data->>'display_name' ILIKE $3 OR data->>'title' ILIKE $3 OR data->>'subject' ILIKE $3 OR data->>'reason_code' ILIKE $3)))
+          ORDER BY id LIMIT 20`,args)).rows;
         return {kinds:allowed,items:rows.map(({data:r})=>({id:r.id,kind:r.kind,country:r.country,status:r.status,
-          title:r.display_name??r.title??r.subject??r.reason_code??r.document_type??r.id}))};
+          ...(r.kind==='user'?{city:r.city,...(phoneAccess?{phone:r.phone}:{})}:{}),title:r.display_name??r.title??r.subject??r.reason_code??r.document_type??r.id}))};
       }
       if(section==='brand-icons'&&method==='GET'){
         if(!a.mfa||a.user.status!=='active'||!a.user.staff_permissions?.some((p:string)=>['content','brand_owner','release','administrator'].includes(p)))fail(403,'FORBIDDEN','Нужны служебные права брендинга и MFA');
@@ -1611,8 +1616,9 @@ export class Marketplace {
       }
       if(path==='/admin/orders'&&method==='GET')return this.page('order',a,q,{adminOrder:q,excludeDeleted:true,statuses:q.status?[String(q.status)]:undefined});
       if(path==='/admin/users'&&method==='GET'){
-        const page=await this.page('user',a,q,{endUserOnly:true,excludeDeleted:true,statuses:q.status?[String(q.status)]:undefined});
-        return {...page,items:page.items.map(u=>({...safeUser(u),version:u.version,status:u.status}))};
+        const phoneAccess=canReadPhone(a.user);
+        const page=await this.page('user',a,{...q,q:text({q:q.q??''},'q',0,120)},{phoneAccess,endUserOnly:true,excludeDeleted:true,statuses:q.status?[String(q.status)]:undefined});
+        return {...page,items:page.items.map(u=>({...safeUser(u),...(phoneAccess?{phone:u.phone}:{}),version:u.version,status:u.status}))};
       }
       if(method==='GET'&&section==='verifications'&&path.split('/').length===3){
         if(q.owner_role&&!['customer','executor'].includes(q.owner_role))fail(400,'VALIDATION_ERROR','Неизвестная роль');
@@ -1706,7 +1712,7 @@ export class Marketplace {
       }
       if(userDetail&&method==='GET'){
         const u=await this.object(userDetail[1],a,'user');if(u.status==='deleted')fail(404,'NOT_FOUND','Пользователь не найден');const result:any={...safeUser(u),status:u.status,version:u.version};
-        if(q.include_phone==='true'){await this.staff(a,'phone_view');const reason=staffReason(q,'Просмотр телефона администратором');await this.audit(a,'user.phone_read',u.id,reason);result.phone=u.phone;result.phone_status='unverified';}
+        if(q.include_phone==='true'||canReadPhone(a.user)){await this.staff(a,'phone_view');const reason=staffReason(q,'Просмотр телефона администратором');await this.audit(a,'user.phone_read',u.id,reason);result.phone=u.phone;result.phone_status='unverified';}
         return result;
       }
       if(path==='/admin/recovery-threads'&&method==='GET')return this.list((await this.store.all('recovery',a.country)).map(({capability_hash,...r})=>r),q);
@@ -2015,7 +2021,7 @@ export class Marketplace {
   private async nextCursor(id:string,q:any) {
     const payload=Buffer.from(JSON.stringify({after:id,filter_hash:this.filterHash(q),expires_at:new Date(Date.now()+86400000).toISOString()})).toString('base64url');return payload+'.'+await this.files.requestDigest(payload);
   }
-  private async page(kind:string,a:Actor,q:any,options:{adminOrder?:any;member?:string;subjectUser?:string;owner?:string;recipient?:string;boostBucket?:string;inviteState?:string;caseActor?:string;caseBucket?:string;participant?:string;executor?:string;statuses?:string[];publicActor?:string;endUserOnly?:boolean;excludeDeleted?:boolean}={}) {
+  private async page(kind:string,a:Actor,q:any,options:{adminOrder?:any;member?:string;subjectUser?:string;owner?:string;recipient?:string;boostBucket?:string;inviteState?:string;caseActor?:string;caseBucket?:string;participant?:string;executor?:string;statuses?:string[];publicActor?:string;endUserOnly?:boolean;phoneAccess?:boolean;excludeDeleted?:boolean}={}) {
     const limit=this.pageLimit(q),after=await this.cursor(q);
     const filters:any={};
     if(kind==='user'&&options.endUserOnly)filters.newestFirst=true;

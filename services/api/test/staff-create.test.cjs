@@ -7,7 +7,7 @@ test('owner creates a password employee with regional dynamic roles, safe audit,
   await a.store.put({...await a.store.get(owner.user.id),staff_permissions:['platform_owner','administrator']});
   const boss=await a.handle('POST','/auth/staff-login',{country:'KZ',phone:owner.user.phone,password:pwd});
   const call=(token,method,path,body={},key=randomUUID())=>a.handle(method,path,body,'Bearer '+token,key);
-  const role=await call(boss.access_token,'POST','/admin/access/roles',{title:'Наблюдатель аккаунтов',grants:['GET /admin/users','GET /admin/users/{id}']});
+  const role=await call(boss.access_token,'POST','/admin/access/roles',{title:'Наблюдатель аккаунтов',grants:['GET /admin/users','GET /admin/users/{id}','GET /admin/search']});
   const body={display_name:'Новый сотрудник',login:'observer.test',password:'Pass12',role_ids:[role.id]},key=randomUUID();
   const created=await call(boss.access_token,'POST','/admin/access/staff',body,key);
   assert.equal(created.identifier,'observer.test');assert.deepEqual(await call(boss.access_token,'POST','/admin/access/staff',body,key),created);
@@ -17,7 +17,12 @@ test('owner creates a password employee with regional dynamic roles, safe audit,
   await assert.rejects(()=>call(boss.access_token,'POST','/admin/access/staff',body),e=>e.getStatus()===409);
   await assert.rejects(()=>call(customer.access_token,'POST','/admin/access/staff',{...body,login:'forbidden'}),e=>e.getStatus()===403);
   const employee=await a.handle('POST','/auth/staff-login',{country:'KZ',phone:'observer.test',password:'Pass12'});
-  assert.ok((await call(employee.access_token,'GET','/admin/users')).items.some(u=>u.id===customer.user.id));
+  const found=(await call(employee.access_token,'GET','/admin/users')).items.find(u=>u.id===customer.user.id);
+  assert.ok(found);assert.equal(found.phone,undefined);
+  for(const path of ['/admin/users','/admin/search']){
+   const result=await a.handle('GET',path,{},'Bearer '+employee.access_token,undefined,{q:customer.user.phone});
+   assert.deepEqual(result.items,[]);
+  }
   await assert.rejects(()=>a.handle('GET','/admin/users/'+customer.user.id,{},'Bearer '+employee.access_token,undefined,{include_phone:'true'}),e=>[403,404].includes(e.getStatus()));
   await assert.rejects(()=>call(employee.access_token,'POST','/admin/access/staff',{...body,login:'escalation'}),e=>e.getStatus()===403);
   await assert.rejects(()=>call(employee.access_token,'GET','/admin/access/roles'),e=>e.getStatus()===403);

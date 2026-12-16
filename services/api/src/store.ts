@@ -1,3 +1,4 @@
+import {adminUserSearch} from './admin-user-search';
 import {networkLocation} from './ip-geolocation';
 import {qualifiedVoteSql} from './listing-reactions';
 import {randomUUID} from 'node:crypto';
@@ -71,7 +72,7 @@ export class Store {
     const r = await this.db.query<{data: RecordData}>('SELECT data FROM records WHERE kind=$1 AND ($2::text IS NULL OR country=$2) ORDER BY id', [kind, country==='ALL'?null:country ?? null]);
     return r.rows.map(x => x.data);
   }
-  async select(kind:string,country:string,options:{adminOrder?:any;member?:string;subjectUser?:string;owner?:string;recipient?:string;boostBucket?:string;inviteState?:string;caseActor?:string;caseBucket?:string;participant?:string;executor?:string;statuses?:string[];after?:string;limit?:number;city?:string;category?:string;search?:string;sourceId?:string;near?:{latitude:number;longitude:number;radius:number};publicActor?:string;endUserOnly?:boolean;excludeDeleted?:boolean;newestFirst?:boolean;workMode?:string;priceMin?:number;priceMax?:number;ratingMin?:number;verifiedOnly?:boolean;ranking?:{windowDays:number;dislikeWeight:number;ageDays:number;sort:'popular'|'new'}}={}) {
+  async select(kind:string,country:string,options:{adminOrder?:any;member?:string;subjectUser?:string;owner?:string;recipient?:string;boostBucket?:string;inviteState?:string;caseActor?:string;caseBucket?:string;participant?:string;executor?:string;statuses?:string[];after?:string;limit?:number;city?:string;category?:string;search?:string;sourceId?:string;near?:{latitude:number;longitude:number;radius:number};publicActor?:string;endUserOnly?:boolean;phoneAccess?:boolean;excludeDeleted?:boolean;newestFirst?:boolean;workMode?:string;priceMin?:number;priceMax?:number;ratingMin?:number;verifiedOnly?:boolean;ranking?:{windowDays:number;dislikeWeight:number;ageDays:number;sort:'popular'|'new'}}={}) {
     let nearbyLocation:string|undefined;
     const args:any[]=[kind,country],where=['kind=$1',"($2='ALL' OR country=$2)"];
     const bind=(value:any)=>{args.push(value);return '$'+args.length;};
@@ -124,7 +125,9 @@ export class Store {
       where.push(`EXISTS(SELECT 1 FROM records account WHERE account.kind='user' AND account.id::text=r.owner AND account.country=r.country AND account.data->>'status'='active')`);
       if(kind==='order')where.push("(data->>'expires_at')::timestamptz > CURRENT_TIMESTAMP");
     }
-    if(options.search){const parameter=bind('%'+options.search+'%');
+    if(options.search&&kind==='user'&&options.endUserOnly){
+      where.push(adminUserSearch(options.search,!!options.phoneAccess,bind));
+    }else if(options.search){const parameter=bind('%'+options.search+'%');
       if(kind==='conversation'&&options.member){const actor=bind(options.member);where.push(`(EXISTS(SELECT 1 FROM records linked WHERE linked.country=r.country AND (linked.kind='order' AND linked.id::text=r.data->>'order_id' AND linked.data->>'title' ILIKE ${parameter} OR linked.kind='user' AND COALESCE(r.data->'members','[]'::jsonb) ? linked.id::text AND linked.id::text<>${actor} AND linked.data->>'display_name' ILIKE ${parameter})))`);}
       else if(['order','contractor'].includes(kind))where.push(`(r.id::text ILIKE ${parameter} OR r.owner ILIKE ${parameter} OR r.data->>'title' ILIKE ${parameter} OR r.data->>'display_name' ILIKE ${parameter} OR r.data->>'description' ILIKE ${parameter} OR r.data->'category_snapshot'->>'title' ILIKE ${parameter} OR EXISTS(SELECT 1 FROM records category WHERE category.kind='category' AND category.country=r.country AND category.data->>'status'='effective' AND (r.data->>'category_id'=COALESCE(category.data->'payload'->>'category_id',category.id::text) OR COALESCE(r.data->'category_ids','[]'::jsonb) ? COALESCE(category.data->'payload'->>'category_id',category.id::text)) AND (category.data->>'title' ILIKE ${parameter} OR (category.data->'payload'->'labels')::text ILIKE ${parameter})))`);
       else where.push(`(id::text ILIKE ${parameter} OR owner ILIKE ${parameter} OR data->>'event' ILIKE ${parameter} OR data->>'title' ILIKE ${parameter} OR data->>'display_name' ILIKE ${parameter} OR data->>'subject' ILIKE ${parameter})`);

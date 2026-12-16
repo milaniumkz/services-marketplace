@@ -61,6 +61,20 @@ async function main(){
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
   await page.waitForSelector('#staff-logout');assert.equal(await page.locator('.account b').textContent(),'Изолированный сотрудник');
   await page.locator('#dashboard-period').waitFor();
+  if(process.env.JOBA_ADMIN_SEARCH_ONLY){
+    await page.goto(frontend+'/#users');
+    await page.getByLabel('Поиск пользователей').fill('8 (700) 000-04-31');
+    await page.locator('#list-filters button[type=submit]').click();
+    await page.waitForFunction(()=>document.querySelectorAll('tbody tr').length===1);
+    const row=page.locator('tbody tr').filter({hasText:applicant.user.phone});
+    await row.getByRole('link').click();
+    await page.locator('.profile-top').filter({hasText:applicant.user.phone}).waitFor();
+    await page.getByRole('button',{name:'Поиск по данным платформы',exact:true}).click();
+    await page.locator('#staff-search-query').fill('0000431');
+    await page.locator('#staff-global-search button').click();
+    await page.locator('#staff-search-results').filter({hasText:applicant.user.phone}).waitFor();
+    console.log('Admin phone search, user profile and global search passed');return;
+  }
   if(process.env.JOBA_ADMIN_SPECIALIST_GATE_ONLY){
     const owner=await marketplace.store.get(id);await marketplace.store.put({...owner,staff_permissions:[...owner.staff_permissions,'platform_owner'],version:owner.version+1});
     const person=await marketplace.store.get(professional.user.id);await marketplace.store.put({...person,roles:['customer','executor'],active_role:'executor',version:person.version+1});
@@ -82,11 +96,10 @@ async function main(){
     await page.goto(frontend+'/#user-security?user_id='+applicant.user.id);
     await page.getByRole('columnheader',{name:'Местоположение · примерно',exact:true}).waitFor();
     await page.getByText('Mountain View, California, США · примерно по IP',{exact:true}).waitFor();
-    assert.equal((await page.locator('body').innerText()).includes('8.8.8.8'),false);
-    await page.getByRole('button',{name:'Показать полный IP',exact:true}).first().click();await page.getByText('IP: 8.8.8.8',{exact:false}).waitFor();
+    await page.getByText('8.8.8.8',{exact:true}).waitFor();
     assert.equal((await page.locator('body').innerText()).includes('must-not-disclose'),false);
     await page.goto(frontend+'/#security');await page.getByRole('columnheader',{name:'Местоположение · примерно',exact:true}).waitFor();
-    console.log('Admin login-city journal, masked IP and audited disclosure passed');return;
+    console.log('Admin login-city journal, audited IP and device display passed');return;
   }
   if(process.env.JOBA_ADMIN_SUBSCRIPTION_ONLY){
   await page.goto(frontend+'/#user-detail?user_id='+applicant.user.id);
@@ -101,7 +114,7 @@ async function main(){
   console.log('Admin subscription activation browser flow passed');return;
   }
   await page.getByRole('button',{name:'Поиск по данным платформы',exact:true}).click();
-  await page.getByLabel('Имя, название или ID',{exact:true}).fill(applicant.user.id);
+  await page.getByLabel('Имя, телефон, город, название или ID',{exact:true}).fill(applicant.user.id);
   await page.locator('#staff-global-search').getByRole('button',{name:'Найти',exact:true}).click();
   await page.locator('#staff-search-results').filter({hasText:'Заявитель проверки'}).waitFor();
   await page.getByRole('button',{name:'Закрыть',exact:true}).click();
@@ -498,7 +511,7 @@ async function main(){
   assert.equal((await marketplace.store.get(verificationId)).status,'rejected');
   assert.equal((await marketplace.store.get(applicant.user.id)).verification,'rejected');
   await page.goto(frontend+'/#record-live/users/'+applicant.user.id);
-  await page.locator('#sensitive-result').filter({hasText:'+77000000431'}).waitFor();
+  await page.locator('.profile-top').filter({hasText:'+77000000431'}).waitFor();
   assert.ok((await marketplace.store.all('audit','KZ')).some(x=>x.action==='user.phone_read'&&JSON.stringify(x).includes(applicant.user.id)));
   await page.goto(frontend+'/#user-orders');
   await page.getByLabel('Найти пользователя').fill('Изолированный исполнитель');
@@ -520,11 +533,10 @@ async function main(){
   await page.getByText('Изолированная проверка ответа поддержки',{exact:true}).waitFor();
   await marketplace.store.put({id:randomUUID(),kind:'security_event',owner:applicant.user.id,country:'KZ',version:1,created_at:new Date().toISOString(),event:'isolated.account-security',ip:'192.0.2.77',session_family:'isolated-private-family'});
   await page.locator('.tabs a[href^="#user-security?"]').click();
-  await page.getByText('192.0.*.*',{exact:true}).waitFor();
-  assert.equal((await page.locator('body').innerText()).includes('192.0.2.77'),false);
+  await page.getByText('192.0.2.77',{exact:true}).waitFor();
   assert.equal((await page.locator('body').innerText()).includes('isolated-private-family'),false);
   await page.goto(frontend+'/#users');
-  await page.getByLabel('Поиск по ID или названию').fill(applicant.user.id);
+  await page.getByLabel('Поиск пользователей').fill(applicant.user.id);
   await page.getByRole('button',{name:'Найти',exact:true}).click();
   await page.waitForFunction(id=>new URLSearchParams(location.hash.split('?')[1]||'').get('q')===id,applicant.user.id);
   await page.locator('a[href="#record-live/users/'+applicant.user.id+'"]').waitFor();
