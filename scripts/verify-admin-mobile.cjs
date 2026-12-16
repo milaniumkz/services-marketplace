@@ -63,7 +63,7 @@ async function main(){
   assert.equal(await page.getByLabel('Фильтр по стране',{exact:true}).inputValue(),'ALL');
   await page.goto(frontend+'/#users?q=does-not-exist');await page.waitForLoadState('networkidle');
   const filtered=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/admin/users'&&r.status()===200);await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await filtered;
-  assert.equal(await page.getByLabel('Поиск по ID или названию',{exact:true}).inputValue(),'does-not-exist');
+  assert.equal(await page.getByLabel('Поиск пользователей',{exact:true}).inputValue(),'does-not-exist');
   await page.getByRole('button',{name:'Показать всех пользователей',exact:true}).click();await page.locator('.tablewrap').getByText('Новый аккаунт Беларусь',{exact:true}).waitFor();
   console.log('New Belarus registration, idle refresh, country filtering and explicit reset passed');
   const output=process.env.JOBA_ADMIN_MOBILE_SCREENSHOTS;if(output)await mkdir(output,{recursive:true});
@@ -144,9 +144,9 @@ assert.equal(await page.locator('#review-queues').getByRole('heading',{name:'З�
   await page.goto(frontend+'/#languages');await page.locator('#communication-languages').waitFor();await page.locator('#communication-languages [name=ky]').fill('Киргизский');await page.locator('#communication-languages button').click();await page.locator('#communication-languages [role=status]').getByText('Языки сохранены.',{exact:true}).waitFor();assert.equal((await api.store.all('communication_language_catalog','KZ'))[0].items.find(l=>l.code==='ky').title,'Киргизский');
 
   // Real UI -> isolated API: contact read and account commands must work without guessing a reason field.
-  await page.goto(frontend+'/#record-live/users/'+subjectId);await page.locator('#sensitive-read').waitFor();
-  assert.equal(await page.locator('#sensitive-read [name=reason]').count(),0);
-  await page.locator('#sensitive-result').getByText('Телефон: +77000000123',{exact:true}).waitFor();
+  await page.goto(frontend+'/#record-live/users/'+subjectId);await page.locator('.profile-top').waitFor();
+  assert.equal(await page.locator('#sensitive-read').count(),0);
+  await page.locator('.profile-top').getByText('+77000000123',{exact:true}).waitFor();
   await page.waitForFunction(()=>document.querySelectorAll('[data-user-section=identity] img').length===3&&[...document.querySelectorAll('[data-user-section=identity] img')].every(image=>image.complete&&image.naturalWidth>0));
   console.log('Phone, two document sides and selfie open automatically in complete user overview');
   page.on('dialog',dialog=>{throw Error('Account actions must not open confirmation dialogs');});
