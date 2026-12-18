@@ -976,7 +976,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
   void publishNavigation(){if(widget.onNavigationChanged==null)return;final epoch=++navigationEpoch;final value=!starting&&_api?.authenticated==true&&!locked&&!onboardingNavigationBlocked?NavigationState(route:navigationRoute,banner:navigationBanner,bannerPlacement:bannerPlacement,executor:executor,enabled:!actionBusy&&!orderFormSubmitting&&!authNavigationBlocked,messages:messageUnreadCount,notifications:notificationUnreadCount??0,onSelect:selectShellTab):null;WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&epoch==navigationEpoch)widget.onNavigationChanged?.call(value);});}
   void finishFaceSetup(bool signup) {setState(() {route = signup ? faceSetupReturnRoute : 'security'; if (signup) history.clear();});}
   Widget screen({bool specialistAccessChecked = false}) {
-    if (executor &&
+    if (!freeMobileRelease && executor &&
         !specialistAccessChecked &&
         [
           'services',
@@ -1376,13 +1376,17 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
       case 'notifications':
         return notificationsScreen();
       case 'access':
+        if (freeMobileRelease) return freeEditionScreen();
         return accessScreen();
       case 'refunds':
+        if (freeMobileRelease) return freeEditionScreen();
         return page('Платежи и возвраты', RefundsScreen(api: api, onSupport: () => go('support')), titleOffset: -12);
       case 'my-access':
+        if (freeMobileRelease) return freeEditionScreen();
         return accessScreen();
       case 'bank-payment':
       case 'bank-payment-open':
+        if (freeMobileRelease) return freeEditionScreen();
         return page('Оплата',BankPaymentScreen(key:ValueKey('bank:$route:$objectId'),api:api,id:objectId!,autoOpen:true,onGo:(r,id)=>go(r,id)),titleOffset:-12);
       case 'test-payment-success':
       case 'checkout':
@@ -1394,6 +1398,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
       case 'reward-nofill':
       case 'reward-pending':
       case 'reward':
+        if (freeMobileRelease) return freeEditionScreen();
         if (route=='reward') return page('Подписка за рекламу',WebRewardScreen(api:api,target:objectId,onNavigate:(r)=>go(r),onPrivacy:()=>go('legal')),titleOffset:-12);
         return page({'test-payment-success':'Тестовая оплата','checkout':'Условия подписки','manage-subscription':'Управление подпиской','subscription-canceled':'Продление отключено','payment-pending':'Проверяем покупку','restore':'Восстановление покупки','reward-granted':'Награда получена','reward-nofill':'Реклама недоступна','reward-pending':'Подтверждение просмотра','reward':'Доступ за рекламу'}[route]!,CommerceStateScreen(key:ValueKey('commerce:$route:$objectId'),api:api,mode:route,id:objectId,gateway:widget.commerceGateway,onGo:(r,id)=>go(r,id)),titleOffset:-12);
       case 'export':
@@ -1503,8 +1508,10 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
       case 'notification-settings':
         return notificationSettings();
       case 'referral-rules':
+        if (freeMobileRelease) return freeEditionScreen();
         return referralRulesScreen();
       case 'referrals':
+        if (freeMobileRelease) return freeEditionScreen();
         return referralsScreen();
       case 'portfolio':
         return portfolioScreen();
@@ -1538,16 +1545,19 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
         return page('Топ-100', TopListings(api: api, initialCity: me?['city'] ?? '',
           onOpen: (type, id) => go(type == 'orders' ? 'order' : 'contractor', id)));
       case 'promotion-history':
+        if (freeMobileRelease) return freeEditionScreen();
         return page('Мои продвижения', PromotionsHistory(api: api, dateLabel: dateLabel,
           onNew: () => go('promotion'), onTerms: () => go('promotion-terms'), onOpen: (r) => go(r['status'] == 'resolution_required' ? 'promotion-resolution' : 'promotion-pending', r['id'])), titleOffset: -12);
       case 'promotion-pending':
       case 'promotion-resolution':
+        if (freeMobileRelease) return freeEditionScreen();
         return page(route == 'promotion-resolution' ? 'Нужно решение по оплате' : 'Проверка продвижения', PromotionStatus(api: api, id: objectId ?? '',
           onHistory: () => go('promotion-history'), onSupport: () => go('support')), titleOffset: -12);
       case 'promotion-checkout':
       case 'promotion-no-slots':
       case 'promotion-terms':
       case 'promotion':
+        if (freeMobileRelease) return freeEditionScreen();
         return page({'promotion':'Продвинуть объявление','promotion-checkout':'Проверить продвижение','promotion-no-slots':'Нет доступных мест','promotion-terms':'Условия размещения'}[route]!,PromotionPurchase(key:ValueKey('promotion:$route:$objectId'),api:api,mode:route,id:objectId,gateway:widget.commerceGateway,now:()=>api.clock.now,onGo:(r,id)=>go(r,id)),titleOffset:-12);
       default:
         return page(
@@ -2898,7 +2908,7 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
                     ]),
                     const SizedBox(height: 16),
                     JobaMenu([
-                      JobaMenuEntry('Платежи и возвраты', 'card', () => go('refunds')),
+                      if (!freeMobileRelease) JobaMenuEntry('Платежи и возвраты', 'card', () => go('refunds')),
                       JobaMenuEntry('Мои обращения', 'flag', () => go('cases'))
                     ])
                   ]))
@@ -4900,6 +4910,8 @@ class _MarketplaceState extends State<Marketplace> with WidgetsBindingObserver {
       nav: true,
     );
   }
+  Widget freeEditionScreen() => page('JOBA', const Notice('Мобильное приложение бесплатно. Подписки и платное продвижение в этой версии не предлагаются.'));
+
   Widget accessScreen() => page(
       route == 'access' ? 'Доступ к JOBA' : 'Мой доступ',
       ApiView(
