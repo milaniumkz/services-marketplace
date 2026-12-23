@@ -308,6 +308,9 @@ class JobaApi extends ChangeNotifier {
       String? key,
       bool authenticated = true,
       String? capability}) {
+    if (iosBasic && const {'/me/entitlements', '/me/subscriptions', '/me/boosts'}.contains(path)) {
+      return Future.value(<String, dynamic>{'items': <Json>[]});
+    }
     final uri = url(path, query);
     if (method != 'GET') {
       final invalidate=path!='/me/activity';
@@ -361,9 +364,9 @@ class JobaApi extends ChangeNotifier {
     final request = http.Request(method, uri)..followRedirects = false;
     request.headers.addAll({
       'Accept': 'application/json',
-      'X-Joba-Payments': 'bcc-v1',
+      if (!iosBasic) 'X-Joba-Payments': 'bcc-v1',
       'Content-Type': 'application/json',
-      if (freeMobileRelease) 'X-Joba-Client': 'mobile-free-v1',
+      if (freeMobileRelease) 'X-Joba-Client': iosBasic ? 'ios-basic-v2' : 'mobile-free-v1',
       if (authenticated) 'Authorization': 'Bearer $sentAccessToken',
       if (capability != null) 'Authorization': 'Bearer $capability',
       if (key != null) 'Idempotency-Key': key

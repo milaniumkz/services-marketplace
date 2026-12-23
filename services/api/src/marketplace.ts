@@ -205,6 +205,23 @@ export class Marketplace {
     }
     for(const invite of (await this.store.all('invite',a.country)).filter(r=>r.order_id===order.id&&r.status==='pending'))await this.store.put({...invite,status:'cancelled',version:invite.version+1});
   }
+  private get basicEdition() {
+    return this.releaseChannel.getStore()==='ios-basic-v2';
+  }
+
+  // Public basic tier. Limits are per account, independent of purchases or device claims.
+  // Called inside the command transaction, after the idempotency lookup.
+  private async checkBasicLimit(a:Actor,kind:'order'|'offer') {
+    if(!this.basicEdition)return;
+    await this.store.db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['basic:'+kind+':'+a.id]);
+    const field=kind==='order'?'published_at':'created_at';
+    const limit=kind==='order'?1:3;
+    const result=await this.store.db.query<{used:string}>(
+      "SELECT count(*) AS used FROM records WHERE kind=$1 AND owner=$2 AND country=$3 AND (data->>$4)::timestamptz>CURRENT_TIMESTAMP-interval '24 hours'",
+      [kind,a.id,a.country,field]);
+    if(Number(result.rows[0].used)>=limit)fail(403,'BASIC_LIMIT',kind==='order'?'Можно опубликовать один заказ за 24 часа.':'Можно отправить три отклика за 24 часа.');
+  }
+
   private async entitlement(a: Actor, capability: string, verified=false, consume=true, forReview=false) {
     if(['publish_order','select_offer','send_offer','publish_profile'].includes(capability)) {
       const control=(await this.store.all('country_control',a.country)).find(r=>r.status==='effective');
@@ -221,6 +238,15 @@ export class Marketplace {
         const consent=existingPolicyAcceptance(document,consents,documents);
         if(!consent?.accepted||document.minimum_age===18&&consent.age_confirmed!==true)fail(403,'CONSENT_REQUIRED','Примите условия и политику конфиденциальности перед началом работы',{document_id:document.id});
       }
+    }
+    if(this.basicEdition){
+      if(capability==='send_offer'){
+        const profile=(await this.store.select('contractor',a.country,{owner:a.id,limit:1}))[0];
+        if(profile?.availability==='paused'||profile?.status==='paused')fail(403,'FORBIDDEN','Приём новых предложений приостановлен');
+        if(profile?.status!=='published'||['hidden','quarantined','rejected'].includes(profile.moderation_status))fail(403,'SPECIALIST_PROFILE_REQUIRED','Заполните и опубликуйте профиль специалиста, чтобы откликаться на заказы.');
+      }
+      if(['publish_profile','publish_order','send_offer','select_offer','view_contractors','search_full'].includes(capability))return;
+      fail(403,'BASIC_EDITION','Функция недоступна.');
     }
     if(['publish_profile','search_full','send_offer'].includes(capability)&&await freeSpecialistAccess(this.store,a.user)){if(capability==='send_offer'){const p=(await this.store.all('contractor',a.country)).find(r=>r.owner===a.id);if(p?.status==='paused'||p?.availability==='paused')fail(403,'FORBIDDEN','Приём новых предложений приостановлен');if(!p||p.status!=='published'||['hidden','quarantined','rejected'].includes(p.moderation_status))fail(403,'SPECIALIST_PROFILE_REQUIRED','Заполните и опубликуйте профиль специалиста, чтобы откликаться на заказы.');}return;}
     if(forReview&&capability!=='publish_profile')return;
@@ -333,13 +359,14 @@ export class Marketplace {
       if(q.q!==undefined&&(typeof q.q!=='string'||q.q.length>100))fail(400,'VALIDATION_ERROR','Проверьте поисковый запрос');
       const after=typeof q.after==='string'&&/^[0-9a-f-]{36}$/i.test(q.after)?q.after:undefined;
       const limit=20;
-      const rows=await this.store.select('contractor',country,{statuses:['published'],publicActor:'anonymous-catalog',search:q.q?.trim()||undefined,after,limit:limit+1});
+      const rows=await this.store.select('contractor',country,{organicOnly:this.basicEdition,statuses:['published'],publicActor:'anonymous-catalog',search:q.q?.trim()||undefined,after,limit:limit+1});
       const visible=rows.slice(0,limit);
       return {items:visible.map(row=>{
         const item=publicContent(row);
         return {id:item.id,title:item.title,description:item.description,city:item.city,category_id:item.category_id};
       }),next_cursor:rows.length>limit?visible.at(-1)?.id:null};
     }
+    if(path==='/public/mobile-release'&&method==='GET'&&this.basicEdition)return {channel:'ios-basic-v2',free_core_access:true,purchases_enabled:false};
     if(path==='/public/mobile-release'&&method==='GET')return {free_core_access:process.env.JOBA_MOBILE_FREE_ACCESS==='1',channel:'mobile-free-v1',purchases_enabled:true,default_channel:'standard',minimum_paid_build:3};
     path=path.replace(/\/select-offer$/, '/select').replace(/\/request-completion$/, '/complete');
     const orderReview=path.match(/^\/orders\/([^/]+)\/reviews$/);if(orderReview){b={...b,order_id:orderReview[1]};path='/reviews';}
@@ -499,6 +526,11 @@ export class Marketplace {
     const a=await this.actor(authorization);
     this.activity??=new UserActivity(this.store);await this.activity.touch(a.user);
     assertStaffOperation(a.user,a.mfa,method,path,b,q);
+    if(this.basicEdition){
+      if(method==='GET'&&['/me/entitlements','/me/subscriptions','/me/boosts','/promoted-listings'].includes(path))return {items:[]};
+      if(/^\/(billing\/|boost-|ads\/reward-sessions|me\/(subscriptions|purchase-checks|boosts)\/)/.test(path))
+        fail(403,'BASIC_EDITION','Эта функция недоступна в бесплатной версии.');
+    }
     // The platform owner can work across regions without changing identity/session.
     // Other employees retain their existing regional role boundary.
     if(isStaffOwner(a.user)&&method==='GET'&&/^\/admin\/(users|orders|dashboard|analytics|search|contractors|portfolio|verifications|support-threads|cases|recovery-threads)$/.test(path)&&q.admin_country===undefined)q={...q,admin_country:'ALL'};
@@ -537,7 +569,7 @@ export class Marketplace {
     if(path==='/me/activity'&&method==='POST'){if(a.user.staff_permissions?.length)fail(403,'FORBIDDEN','Журнал пользовательского приложения');const screen=text(b,'screen',1,64);if(!/^[a-z][a-z0-9-]*$/.test(screen))fail(400,'VALIDATION_ERROR','Неизвестный экран');await this.store.put(this.record('security_event',a,{event:'app.screen_opened',screen,ip,occurred_at:new Date().toISOString()}));return {recorded:true};}
     if(path==='/me'&&method==='GET')return {...safeUser(a.user),phone:a.user.phone,phone_status:'unverified',...(this.face.engine.enabled&&!a.user.staff_permissions?.length?{face_recovery_available:true}:{}),status:a.user.status,version:a.user.version};
     if(path==='/me/security-policy'&&method==='GET')return {password_min:settings.password_min,password_max:128};
-    if(path==='/me/overview'&&method==='GET')return accountOverview(this.store,a.id,a.country,subscriptionRole(a.user));
+    if(path==='/me/overview'&&method==='GET'){const overview=await accountOverview(this.store,a.id,a.country,subscriptionRole(a.user));return this.basicEdition?{...overview,subscription_until:null}:overview;}
     if(path==='/me/restrictions'&&method==='GET'){
       const now=new Date().toISOString();
       const rows=await db.query<{data:RecordData}>("SELECT data FROM records WHERE kind=ANY($1::text[]) AND country=$2 AND data->>'user_id'=$3 AND data->>'status'='active' AND (COALESCE(data->>'ends_at',data->>'expires_at') IS NULL OR COALESCE(data->>'ends_at',data->>'expires_at')>$4) ORDER BY data->>'created_at' DESC,id DESC",[['blacklist','auto_hold'],a.country,a.id,now]);
@@ -594,7 +626,7 @@ export class Marketplace {
     if(unblock&&method==='DELETE'){const old=(await this.store.all('pair_block',a.country)).find(x=>x.owner===a.id&&x.target_id===unblock[1]&&x.status==='active');if(old)await this.store.put({...old,status:'released',version:old.version+1});return {released:true};}
     if(path==='/catalog/categories'&&method==='GET')return {items:(await this.categories(a.country)).map(x=>({id:x.id,name:x.payload.labels?.[q.locale??a.user.locale??'ru']??x.payload.labels?.ru??x.title,labels:x.payload.labels,schema:x.payload.schema??{properties:{},required:[]},parent_id:x.payload.parent_id??null,icon:x.payload.icon??'briefcase',version_id:x.record_id,version:x.version}))};
     if(path==='/contractors/map'&&method==='GET'){
-      await this.entitlement(a,'view_contractors');const near=q.near_lat!==undefined||q.near_lon!==undefined?{latitude:Number(q.near_lat),longitude:Number(q.near_lon),radius:Number(q.radius_km??50)}:undefined;if(near&&(!Number.isFinite(near.latitude)||Math.abs(near.latitude)>90||!Number.isFinite(near.longitude)||Math.abs(near.longitude)>180||!Number.isFinite(near.radius)||near.radius<=0||near.radius>500))fail(400,'VALIDATION_ERROR','Проверьте координаты и радиус');const candidates=await this.store.select('contractor',a.country,{publicActor:a.id,statuses:['published'],city:near?undefined:q.city,category:q.category_id,near,limit:100});
+      await this.entitlement(a,'view_contractors');const near=q.near_lat!==undefined||q.near_lon!==undefined?{latitude:Number(q.near_lat),longitude:Number(q.near_lon),radius:Number(q.radius_km??50)}:undefined;if(near&&(!Number.isFinite(near.latitude)||Math.abs(near.latitude)>90||!Number.isFinite(near.longitude)||Math.abs(near.longitude)>180||!Number.isFinite(near.radius)||near.radius<=0||near.radius>500))fail(400,'VALIDATION_ERROR','Проверьте координаты и радиус');const candidates=await this.store.select('contractor',a.country,{organicOnly:this.basicEdition,publicActor:a.id,statuses:['published'],city:near?undefined:q.city,category:q.category_id,near,limit:100});
       const rows=candidates.filter(r=>r.public_location&&Number.isFinite(r.public_location.latitude)&&Number.isFinite(r.public_location.longitude));
       return {items:await contractorPresentation(this.store,a.country,rows),meta:{approximate:true,map_provider_configured:true,map_provider:'OpenStreetMap'}};
     }
@@ -604,6 +636,12 @@ export class Marketplace {
     if(path==='/geo/cities'&&method==='GET'){if(q.q!==undefined&&(typeof q.q!=='string'||q.q.length>100))fail(400,'VALIDATION_ERROR','Проверьте запрос города');return cityCatalog(this.store,a.country,q.q??'');}
     if(path==='/me/monetization-config'&&method==='GET') {
       const config=(await this.store.all('monetization_config',a.country)).find(x=>x.status==='effective');
+      if(this.basicEdition)return {
+        ...config?.payload,version:config?.version??1,server_time:new Date().toISOString(),
+        expires_at:new Date(Date.now()+settings.config_ttl_seconds*1000).toISOString(),
+        specialist_subscription_required:false,subscription_enabled:false,rewarded_access_enabled:false,
+        reward_provider_ready:false,paid_checkout_enabled:false,checkout_enabled:false,plans:[],offers:[],addons:[]
+      };
       const usage=(await db.query<{used:string;last:string|null}>("SELECT count(*) AS used,max(data->>'created_at') AS last FROM records WHERE kind='ad_session' AND country=$1 AND owner=$2 AND left(data->>'created_at',10)=$3",[a.country,a.id,new Date().toISOString().slice(0,10)])).rows[0];
       const testMode=await testPaymentSettings(this.store,a.country,this.providers.billingFor(a.country));
       const controls=await paymentControls(this.store),hostedProvider=this.providers.hostedFor(a.country);
@@ -679,7 +717,7 @@ export class Marketplace {
     }
     if(path==='/me/contractor-profile'&&method==='GET'){const profile=(await db.query<{data:RecordData}>("SELECT data FROM records WHERE kind='contractor' AND country=$1 AND owner=$2 LIMIT 1",[a.country,a.id])).rows[0]?.data;return {saved_draft:(await this.store.select('specialist_draft',a.country,{owner:a.id,statuses:['draft'],limit:1}))[0]??null,communication_languages:(await communicationLanguages(this.store,a.country)).items,profile:profile?{...editableContent(profile),public_visible:profile.status==='published'&&!['hidden','quarantined','rejected'].includes(profile.moderation_status)&&a.user.status==='active'}:null};}
     if(path==='/me/contractor-profile/public-location'&&method==='PATCH'){
-      const p=(await this.store.select('contractor',a.country,{owner:a.id,limit:1}))[0];if(!p)fail(404,'NOT_FOUND','Профиль не найден');this.version(p,b);
+      const p=(await this.store.select('contractor',a.country,{organicOnly:this.basicEdition,owner:a.id,limit:1}))[0];if(!p)fail(404,'NOT_FOUND','Профиль не найден');this.version(p,b);
       if(typeof b.enabled!=='boolean')fail(400,'VALIDATION_ERROR','Подтвердите видимость зоны');
       if(!b.enabled)return this.store.put({...p,public_location:null,...(p.draft?{draft:{...p.draft,public_location:null}}:{}),version:p.version+1});
       const lat=b.location?.latitude,lon=b.location?.longitude;
@@ -822,6 +860,7 @@ export class Marketplace {
         if(previous.some(x=>!offerExpired(x,settings.offer_expiry_hours)))fail(409,'STATE_CONFLICT','Отклик уже отправлен');
         for(const old of previous){await this.store.put({...old,status:'expired',version:old.version+1});const chat=await this.store.get(old.conversation_id);if(chat?.status==='open')await this.store.put({...chat,status:'closed',version:chat.version+1});}
 
+        await this.checkBasicLimit(a,'offer');
         const offer=this.record('offer',a,{order_id:o.id,text:text(b,'text',1,3000),amount:b.amount,currency:o.currency,acknowledged_revision:o.revision,acknowledged_order:offerOrderSnapshot(o),status:'active',...offerTerms(o,b,settings.offer_expiry_hours)});
         const chat=this.record('conversation',a,{order_id:o.id,offer_id:offer.id,members:[o.owner,a.id],status:'open'});offer.conversation_id=chat.id;
         await this.store.put(chat);await this.store.put(offer);await this.notify(o.owner,a,'offer.created',o.id);return offer;
@@ -851,7 +890,7 @@ export class Marketplace {
         const r=this.record(kind,a,data);await this.store.put(r);await this.notify(data.recipient_id,a,kind+'.created',r.id);return r;
       }
       if(o.owner!==a.id && !['complete','start'].includes(action??''))fail(404,'NOT_FOUND','Заказ не найден');this.version(o,b);
-      if(action==='publish'&&method==='POST'){await this.entitlement(a,'publish_order');if(o.status!=='draft')fail(409,'STATE_CONFLICT','Заказ уже опубликован');const category=(await this.categories(a.country)).find(c=>c.id===o.category_id);if(!category)fail(422,'CATEGORY_UNAVAILABLE','Выберите доступную категорию');const snapshot=o.category_snapshot??this.categorySnapshot(category!,a.user.locale);attributes(snapshot.schema,o.attributes??{});return this.store.put({...o,category_snapshot:snapshot,status:'open',revision:o.revision+1,version:o.version+1,published_at:new Date().toISOString(),expires_at:new Date(Date.now()+settings.order_expiry_days*86400000).toISOString()});}
+      if(action==='publish'&&method==='POST'){await this.entitlement(a,'publish_order');await this.checkBasicLimit(a,'order');if(o.status!=='draft')fail(409,'STATE_CONFLICT','Заказ уже опубликован');const category=(await this.categories(a.country)).find(c=>c.id===o.category_id);if(!category)fail(422,'CATEGORY_UNAVAILABLE','Выберите доступную категорию');const snapshot=o.category_snapshot??this.categorySnapshot(category!,a.user.locale);attributes(snapshot.schema,o.attributes??{});return this.store.put({...o,category_snapshot:snapshot,status:'open',revision:o.revision+1,version:o.version+1,published_at:new Date().toISOString(),expires_at:new Date(Date.now()+settings.order_expiry_days*86400000).toISOString()});}
       if(action==='extend'&&method==='POST'){await this.entitlement(a,'publish_order');const expires=Date.parse(String(b.expires_at));if(o.status!=='open'||Date.parse(o.expires_at)<=Date.now()||!Number.isFinite(expires)||expires<=Date.now()||expires>Date.now()+settings.order_expiry_max_days*86400000)fail(409,'STATE_CONFLICT','Недопустимый срок продления');return this.store.put({...o,expires_at:new Date(expires).toISOString(),version:o.version+1});}
       if(action==='clone'&&method==='POST'){await this.entitlement(a,'publish_order');const category=(await this.categories(a.country)).find(c=>c.id===o.category_id);if(!category)fail(422,'CATEGORY_UNAVAILABLE','Выберите доступную категорию');return this.store.put(this.record('order',a,{title:o.title,description:o.description,category_id:o.category_id,category_snapshot:this.categorySnapshot(category!,a.user.locale),attributes:o.attributes??{},work_mode:o.work_mode??'onsite',time_window:o.time_window,city:o.city,budget_amount:o.budget_amount,currency:o.currency,status:'draft',revision:1,upload_ids:[]}));}
       if(method==='DELETE'&&!action){if(!['draft','open','cancelled','expired','completed'].includes(o.status))fail(409,'STATE_CONFLICT','Сначала завершите или согласуйте отмену заказа в работе');await this.closeOrderResponses(a,o);return this.store.put({...o,status:'deleted',deleted_at:new Date().toISOString(),version:o.version+1});}
@@ -1111,7 +1150,7 @@ export class Marketplace {
       const kind=q.target_type==='orders'?'order':'contractor';await this.entitlement(a,kind==='contractor'?'view_contractors':'search_full',kind==='order');
       const config=(await this.store.all('ranking_config',a.country)).find(r=>r.status==='effective');
       const parameters=rankingParameters(config?.payload??{window_days:settings.ranking_window_days,dislike_weight:settings.ranking_dislike_weight,age_days:settings.ranking_age_days});
-      const candidates=await this.store.select(kind,a.country,{statuses:[kind==='order'?'open':'published'],publicActor:a.id,city:q.city,category:q.category_id,limit:100,ranking:{...parameters,sort:q.sort??'popular'}});
+      const candidates=await this.store.select(kind,a.country,{organicOnly:this.basicEdition,statuses:[kind==='order'?'open':'published'],publicActor:a.id,city:q.city,category:q.category_id,limit:100,ranking:{...parameters,sort:q.sort??'popular'}});
       const items=kind==='contractor'?await contractorPresentation(this.store,a.country,candidates):candidates.map(row=>({...publicContent(row),exact_address:undefined}));
       return {items,promotions:[],meta:{algorithm_version:config?.version??1,algorithm_id:config?.id??null,parameters,sort:q.sort??'popular',calculated_at:new Date().toISOString()}};
     }
@@ -2039,7 +2078,7 @@ export class Marketplace {
       if(!Number.isFinite(near.latitude)||Math.abs(near.latitude)>90||!Number.isFinite(near.longitude)||Math.abs(near.longitude)>180||!Number.isFinite(near.radius)||near.radius<=0||near.radius>500)fail(400,'VALIDATION_ERROR','Проверьте координаты и радиус');
       filters.near=near;
     }
-    const selected=await this.store.select(kind,a.country,{...options,...filters,limit:limit+1,after,city:options.adminOrder||filters.near||filters.workMode==='remote'?undefined:q.city,category:q.category_id,search:q.q,sourceId:q.source_id});
+    const selected=await this.store.select(kind,a.country,{organicOnly:this.basicEdition,...options,...filters,limit:limit+1,after,city:options.adminOrder||filters.near||filters.workMode==='remote'?undefined:q.city,category:q.category_id,search:q.q,sourceId:q.source_id});
     const batch=selected.slice(0,limit);
     const items:RecordData[]=options.publicActor&&kind==='contractor'?await contractorPresentation(this.store,a.country,batch):batch.map(x=>options.publicActor&&kind==='order'?{...publicContent(x),exact_address:undefined}:x);
     return {items,meta:{next_cursor:selected.length>limit?await this.nextCursor(items.at(-1)!.id,q):null}};

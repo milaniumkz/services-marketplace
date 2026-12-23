@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
@@ -9,6 +10,25 @@ import 'package:services_marketplace/screens/marketplace.dart';
 import 'widget_test.dart' show MemoryVault, ok;
 
 void main() {
+  test('iOS basic neither advertises bank checkout nor loads grants', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final paths = <String>[];
+    final api = JobaApi('https://isolated.example', vault: MemoryVault(),
+        transport: MockClient((request) async {
+      paths.add(request.url.path);
+      expect(request.headers['X-Joba-Client'], 'ios-basic-v2');
+      expect(request.headers['X-Joba-Payments'], isNull);
+      return ok({'items': []});
+    }));
+    addTearDown(api.dispose);
+    await api.request('/public/mobile-release', authenticated: false);
+    for (final path in ['/me/entitlements', '/me/subscriptions', '/me/boosts']) {
+      expect((await api.request(path))['items'], isEmpty);
+    }
+    expect(paths, hasLength(1));
+  }, skip: !freeMobileRelease);
+
   testWidgets('free edition cannot construct purchase screens through restored routes',
       (tester) async {
     final requested = <String>[];

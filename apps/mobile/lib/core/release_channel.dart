@@ -11,3 +11,5 @@ const mobilePaidRoutes = {
   'promotion-pending', 'promotion-resolution', 'promotion-history', 'referrals',
   'bank-payment', 'bank-payment-open', 'refunds', 'referral-rules',
 };
+
+bool get iosBasic => freeMobileRelease && defaultTargetPlatform == TargetPlatform.iOS;
